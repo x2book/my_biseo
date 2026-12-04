@@ -1804,7 +1804,11 @@ function SettingsView({
   onPickModel,
   onRemoveModel
 }) {
-  const aiText = aiNative === 'ready' ? '준비됨 · 대화 탭에서 쓸 수 있어요' : aiNative === 'loading' ? '모델을 불러오는 중…' : aiNative.indexOf('copying') === 0 ? `모델 파일 복사 중… ${aiNative.split(':')[1] || 0}%` : aiNative.indexOf('error') === 0 ? `오류: ${aiNative.slice(6)}` : '모델 파일이 아직 없어요';
+  let aiProvider = '';
+  try {
+    aiProvider = NATIVE && NATIVE.aiProvider ? NATIVE.aiProvider() : '';
+  } catch (e) {/* 무시 */}
+  const aiText = aiNative === 'ready' ? aiProvider === 'nano' ? '준비됨 · 폰 기본 AI(Gemini Nano) 사용 중' : '준비됨 · 넣어 둔 모델 파일 사용 중' : aiNative === 'nano-download' ? '폰 기본 AI를 준비하는 중… (처음 한 번, 몇 분 걸릴 수 있어요)' : aiNative === 'loading' ? '모델을 불러오는 중…' : aiNative.indexOf('copying') === 0 ? `모델 파일 복사 중… ${aiNative.split(':')[1] || 0}%` : aiNative.indexOf('error') === 0 ? `오류: ${aiNative.slice(6)}` : '모델 파일이 아직 없어요';
   const [call, setCall] = useState(data.callName);
   const [askReset, setAskReset] = useState(false);
   const permText = {
@@ -1942,18 +1946,20 @@ function SettingsView({
   }), "폰 내장 AI 대화"), /*#__PURE__*/React.createElement("p", {
     className: "text-[13px] tx_ink leading-snug",
     role: "status"
-  }, "상태: ", aiText), /*#__PURE__*/React.createElement("div", {
+  }, "상태: ", aiText), aiProvider === 'nano' ? /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "이 폰에 기본으로 들어 있는 AI를 그대로 써요. 따로 받을 파일이 없고, 인터넷 없이 무료로 대화해요.") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onPickModel,
-    disabled: aiNative === 'loading' || aiNative.indexOf('copying') === 0,
+    disabled: aiNative === 'loading' || aiNative === 'nano-download' || aiNative.indexOf('copying') === 0,
     className: "flex-1 main_btn py-2.5 text-[14px]"
   }, aiNative === 'ready' ? '다른 모델로 바꾸기' : 'AI 모델 파일 고르기'), (aiNative === 'ready' || aiNative.indexOf('error') === 0) && /*#__PURE__*/React.createElement("button", {
     onClick: onRemoveModel,
     className: "sub_btn px-4 py-2.5 text-[14px]"
   }, "모델 지우기")), /*#__PURE__*/React.createElement("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, "폰에 내려받은 ", /*#__PURE__*/React.createElement("b", null, ".litertlm"), " 모델 파일을 고르면 앱 안으로 복사해서 써요. 인터넷 없이 무료로 대화하고, 파일이 커서 복사에 몇 분 걸릴 수 있어요.")), /*#__PURE__*/React.createElement("div", {
+  }, "폰 기본 AI를 쓸 수 있으면 자동으로 그것을 써요. 기본 AI가 없는 폰에서만 ", /*#__PURE__*/React.createElement("b", null, ".litertlm"), " 모델 파일을 직접 넣어 주세요."))), /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-2"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onTestAlarm,
@@ -2045,7 +2051,7 @@ function ChatView({
     "aria-live": "polite"
   }, ai === 'none' && /*#__PURE__*/React.createElement("p", {
     className: "soft_card p-3 text-[13.5px] tx_sub leading-snug"
-  }, NATIVE ? '폰 내장 AI 모델이 아직 준비되지 않았어요. 설정 탭의 폰 내장 AI 대화에서 모델 파일을 넣어 주세요.' : '이 화면에서는 AI 대화를 쓸 수 없어요. Claude에 로그인한 상태로 이 페이지를 열고, 처음 한 번 사용 동의를 하면 대화할 수 있어요.'), ai === 'loading' && /*#__PURE__*/React.createElement("p", {
+  }, NATIVE ? '폰의 AI가 아직 준비되지 않았어요. 설정 탭의 폰 내장 AI 대화에서 상태를 확인해 주세요.' : '이 화면에서는 AI 대화를 쓸 수 없어요. Claude에 로그인한 상태로 이 페이지를 열고, 처음 한 번 사용 동의를 하면 대화할 수 있어요.'), ai === 'loading' && /*#__PURE__*/React.createElement("p", {
     className: "text-[13px] tx_sub text-center py-2"
   }, "대화 준비 중…"), data.chat.length === 0 && ai === 'ready' && /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col items-start gap-1.5"

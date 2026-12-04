@@ -276,6 +276,12 @@ public class MainActivity extends Activity {
             return LlmBridge.status();
         }
 
+        /** "nano" = 폰 기본 AI, "file" = 모델 파일, "" = 없음 */
+        @JavascriptInterface
+        public String aiProvider() {
+            return LlmBridge.provider();
+        }
+
         @JavascriptInterface
         public void aiPickModel() {
             activity.pickModelFile();

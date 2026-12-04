@@ -10,13 +10,20 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.mlkit.genai.common.*
+import com.google.mlkit.genai.prompt.*
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** 폰 안에서 돌아가는 AI(LiteRT-LM). 사용자가 고른 .litertlm 모델 파일을 앱 저장공간에 복사해 두고 쓴다. */
+/**
+ * 폰 안에서 돌아가는 AI.
+ * 1순위: 폰에 기본으로 들어 있는 Gemini Nano (ML Kit Prompt API) — 모델 파일이 필요 없다.
+ * 2순위: 기본 AI 가 없는 폰에서는 사용자가 고른 .litertlm 모델 파일을 LiteRT-LM 으로 돌린다.
+ */
 object LlmBridge {
     interface Listener {
         fun onStatus(status: String)
@@ -26,7 +33,10 @@ object LlmBridge {
 
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var engine: Engine? = null
-    @Volatile private var state = "none" // none | copying:NN | loading | ready | error:메시지
+    @Volatile private var state = "none" // none | nano-download | copying:NN | loading | ready | error:메시지
+    @Volatile private var provider = ""  // nano(폰 기본 AI) | file(모델 파일) | ""
+    /** 폰 기본 AI 로 묻는 함수 (기본 AI 를 쓸 수 있을 때만 채워짐) */
+    @Volatile private var nanoAsk: ((String, (String) -> Unit) -> String)? = null
     @Volatile @JvmStatic var listener: Listener? = null
 
     private fun modelFile(c: Context) = File(c.filesDir, "model.litertlm")
@@ -39,13 +49,48 @@ object LlmBridge {
     @JvmStatic
     fun status(): String = state
 
+    @JvmStatic
+    fun provider(): String = provider
+
+    /** 폰 기본 AI(Gemini Nano)를 쓸 수 있으면 준비한다. 처음이면 폰이 모델을 내려받는다 */
+    private fun tryNano(): Boolean {
+        return try {
+            val client = Generation.getClient()
+            var st = runBlocking { client.checkStatus() }
+            if (st == FeatureStatus.DOWNLOADABLE || st == FeatureStatus.DOWNLOADING) {
+                setState("nano-download")
+                runBlocking { client.download().collect { } }
+                st = runBlocking { client.checkStatus() }
+            }
+            if (st != FeatureStatus.AVAILABLE) return false
+            nanoAsk = { prompt, onPart ->
+                val sb = StringBuilder()
+                runBlocking {
+                    client.generateContentStream(prompt).collect { chunk ->
+                        val piece = chunk.candidates.firstOrNull()?.text
+                        if (piece != null) { sb.append(piece); onPart(sb.toString()) }
+                    }
+                }
+                sb.toString()
+            }
+            provider = "nano"
+            setState("ready")
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
     /** 모델 파일이 있으면 미리 불러 둔다 */
     @JvmStatic
     fun warmUp(c: Context) {
         val app = c.applicationContext
-        if (engine != null || !modelFile(app).exists() || state == "loading" || state.startsWith("copying")) return
+        if (state == "ready" || state == "loading" || state == "nano-download" || state.startsWith("copying")) return
         setState("loading")
-        worker.execute { load(app) }
+        worker.execute {
+            if (tryNano()) return@execute
+            if (modelFile(app).exists()) load(app) else setState("none")
+        }
     }
 
     private fun load(c: Context) {
@@ -57,6 +102,7 @@ object LlmBridge {
                 val e = Engine(EngineConfig(modelPath = path, backend = backend, cacheDir = c.cacheDir.absolutePath))
                 e.initialize()
                 engine = e
+                provider = "file"
                 setState("ready")
                 return
             } catch (t: Throwable) {
@@ -114,7 +160,7 @@ object LlmBridge {
             try { engine?.close() } catch (t: Throwable) { }
             engine = null
             modelFile(app).delete()
-            setState("none")
+            if (nanoAsk == null) { provider = ""; setState("none") }
         }
     }
 
@@ -122,6 +168,16 @@ object LlmBridge {
     @JvmStatic
     fun ask(reqId: String, system: String, prompt: String) {
         worker.execute {
+            val viaNano = nanoAsk
+            if (viaNano != null) { // 폰 기본 AI: 지시문을 질문 앞에 붙여 한 번에 보낸다
+                try {
+                    val out = viaNano(system + "\n\n" + prompt) { part -> listener?.onPart(reqId, part) }
+                    listener?.onDone(reqId, true, out)
+                } catch (t: Throwable) {
+                    listener?.onDone(reqId, false, t.message ?: "답을 만들다 오류가 났어요")
+                }
+                return@execute
+            }
             val e = engine
             if (e == null) {
                 listener?.onDone(reqId, false, "AI 모델이 아직 준비되지 않았어요")
