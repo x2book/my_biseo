@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId 'com.mybiseo.app'
-        minSdk 27
+        minSdk 31
         targetSdk 34
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
         versionName '0.2.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
@@ -32,6 +32,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     lint { abortOnError false; checkReleaseBuilds false }
+    // 여러 라이브러리에 같은 이름의 부속 파일이 들어 있어도 빌드가 멈추지 않게 함
+    packaging {
+        resources { pickFirsts += ['META-INF/**', 'kotlin/**', '**/*.kotlin_builtins', '**/*.proto'] }
+        jniLibs { pickFirsts += ['**/*.so'] }
+    }
 }
 
 kotlin {
@@ -47,5 +52,8 @@ tasks.configureEach { if (name.endsWith('AarMetadata')) enabled = false }
 
 dependencies {
     // 폰 안에서 돌아가는 AI (LiteRT-LM)
-    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.1'
+    // 위 라이브러리가 내부에서 쓰는 것들 (함께 따라오지 않는 경우를 대비해 직접 넣음)
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'com.google.code.gson:gson:2.11.0'
 }
