@@ -3,5 +3,8 @@
     <string name="app_name">마이 비서</string>
     <string name="channel_alarm">일정 알림</string>
     <string name="channel_alarm_desc">일정 5분 전과 정시에 비서가 알려 줍니다</string>
+    <string name="channel_lock">잠금화면 비서</string>
+    <string name="lock_running">잠금화면 비서가 켜져 있어요</string>
+    <string name="pick_model">AI 모델 파일(.litertlm) 고르기</string>
     <string name="pick_image">이미지 고르기</string>
 </resources>

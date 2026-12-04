@@ -9,5 +9,8 @@ public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
         AlarmScheduler.rescheduleSaved(c);
+        if (LockService.isEnabled(c)) {
+            try { c.startForegroundService(new Intent(c, LockService.class)); } catch (Exception ignored) { }
+        }
     }
 }

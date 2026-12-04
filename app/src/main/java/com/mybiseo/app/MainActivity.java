@@ -2,8 +2,11 @@ package com.mybiseo.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.app.NotificationManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
+import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -32,9 +35,12 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
     private static final int REQ_FILE = 11;
     private static final int REQ_NOTIFY = 12;
+    private static final int REQ_MODEL = 13;
     private static final String HOME = "file:///android_asset/www/index.html";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private boolean shownForLock;
+    private BroadcastReceiver unlockReceiver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,6 +57,16 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(100);
         web.addJavascriptInterface(new Bridge(this), "NativeBridge");
+        // 폰 내장 AI 의 상태·답변을 웹 화면으로 전달
+        LlmBridge.setListener(new LlmBridge.Listener() {
+            @Override public void onStatus(String status) { callJs("window.__biseoAiStatus && window.__biseoAiStatus(" + JSONObject.quote(status) + ")"); }
+            @Override public void onPart(String reqId, String text) { callJs("window.__biseoAiPart && window.__biseoAiPart(" + JSONObject.quote(reqId) + "," + JSONObject.quote(text) + ")"); }
+            @Override public void onDone(String reqId, boolean ok, String text) { callJs("window.__biseoAiDone && window.__biseoAiDone(" + JSONObject.quote(reqId) + "," + ok + "," + JSONObject.quote(text) + ")"); }
+        });
+        LlmBridge.warmUp(this);
+        if (LockService.isEnabled(this)) {
+            try { startForegroundService(new Intent(this, LockService.class)); } catch (Exception ignored) { }
+        }
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -78,6 +94,18 @@ public class MainActivity extends Activity {
             }
         });
 
+        // 잠금화면 비서로 떠 있다가 잠금이 풀리면 뒤로 물러나 원래 쓰던 화면이 보이게 한다
+        unlockReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent intent) {
+                if (shownForLock) {
+                    shownForLock = false;
+                    moveTaskToBack(true);
+                }
+            }
+        };
+        registerReceiver(unlockReceiver, new IntentFilter(Intent.ACTION_USER_PRESENT));
+
         if (savedInstanceState == null) web.loadUrl(HOME); else web.restoreState(savedInstanceState);
         applyAlarmWindow(getIntent());
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -92,11 +120,31 @@ public class MainActivity extends Activity {
         applyAlarmWindow(intent);
     }
 
-    /** 알람으로 열렸을 때만 잠금화면 위에 표시하고 화면을 켠다 */
+    private void callJs(final String js) {
+        runOnUiThread(() -> { try { web.evaluateJavascript(js, null); } catch (Exception ignored) { } });
+    }
+
+    /** 사용자가 AI 모델 파일을 고르게 한다 */
+    void pickModelFile() {
+        runOnUiThread(() -> {
+            try {
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                startActivityForResult(Intent.createChooser(pick, getString(R.string.pick_model)), REQ_MODEL);
+            } catch (Exception ignored) { }
+        });
+    }
+
+    /** 알람으로 열렸거나 잠금화면 비서가 켜져 있으면 잠금화면 위에 표시한다. 화면을 켜는 것은 알람일 때만 */
     private void applyAlarmWindow(Intent intent) {
         boolean alarm = intent != null && intent.getBooleanExtra("alarm", false);
-        setShowWhenLocked(alarm);
+        boolean lock = LockService.isEnabled(this);
+        setShowWhenLocked(alarm || lock);
         setTurnScreenOn(alarm);
+        if (intent != null && intent.getBooleanExtra("lock", false)) {
+            intent.removeExtra("lock");
+            shownForLock = true;
+            callJs("window.__biseoLock && window.__biseoLock()");
+        }
         if (alarm) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             NotificationManager nm = getSystemService(NotificationManager.class);
@@ -108,9 +156,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
-        setShowWhenLocked(false);
+        setShowWhenLocked(LockService.isEnabled(this));
         setTurnScreenOn(false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (unlockReceiver != null) {
+            try { unregisterReceiver(unlockReceiver); } catch (Exception ignored) { }
+        }
+        LlmBridge.setListener(null);
+        super.onDestroy();
     }
 
     @Override
@@ -127,6 +184,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_MODEL) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) LlmBridge.importModel(this, data.getData());
+            return;
+        }
         if (requestCode != REQ_FILE || fileCallback == null) return;
         Uri[] result = null;
         if (resultCode == RESULT_OK && data != null) {
@@ -145,9 +206,9 @@ public class MainActivity extends Activity {
     /** 웹 화면(window.NativeBridge)에서 부르는 기능 */
     static final class Bridge {
         private final Context app;
-        private final Activity activity;
+        private final MainActivity activity;
 
-        Bridge(Activity a) {
+        Bridge(MainActivity a) {
             activity = a;
             app = a.getApplicationContext();
         }
@@ -207,6 +268,62 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncAlarms(String json) {
             AlarmScheduler.sync(app, json);
+        }
+
+        // ---------- 폰 내장 AI ----------
+        @JavascriptInterface
+        public String aiStatus() {
+            return LlmBridge.status();
+        }
+
+        @JavascriptInterface
+        public void aiPickModel() {
+            activity.pickModelFile();
+        }
+
+        @JavascriptInterface
+        public void aiRemoveModel() {
+            LlmBridge.removeModel(app);
+        }
+
+        @JavascriptInterface
+        public void aiAsk(String reqId, String system, String prompt) {
+            LlmBridge.ask(reqId, system, prompt);
+        }
+
+        // ---------- 잠금화면 비서 ----------
+        /** {"enabled":true/false,"overlay":true/false,"locked":true/false} */
+        @JavascriptInterface
+        public String lockStatus() {
+            KeyguardManager km = app.getSystemService(KeyguardManager.class);
+            try {
+                return new JSONObject().put("enabled", LockService.isEnabled(app)).put("overlay", Settings.canDrawOverlays(app)).put("locked", km != null && km.isKeyguardLocked()).toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        /** 켜면 화면 꺼짐을 감지하는 서비스를 시작한다. '다른 앱 위에 표시' 권한이 없으면 그 설정 화면을 연다 */
+        @JavascriptInterface
+        public void setLockScreen(boolean on) {
+            activity.runOnUiThread(() -> {
+                try {
+                    LockService.setEnabled(app, on);
+                    activity.setShowWhenLocked(on);
+                    if (on && !Settings.canDrawOverlays(app)) {
+                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + app.getPackageName())));
+                    }
+                } catch (Exception ignored) { }
+            });
+        }
+
+        /** 잠금 해제 화면(지문·PIN)을 띄운다 */
+        @JavascriptInterface
+        public void unlock() {
+            activity.runOnUiThread(() -> {
+                KeyguardManager km = app.getSystemService(KeyguardManager.class);
+                if (km != null) km.requestDismissKeyguard(activity, null);
+            });
         }
 
         /** 이 앱의 알림 설정 화면을 연다 (알림·전체 화면 알림·알람 권한 확인용) */

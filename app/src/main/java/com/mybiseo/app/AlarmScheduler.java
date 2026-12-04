@@ -39,7 +39,11 @@ public final class AlarmScheduler {
     }
 
     static PendingIntent openAppIntent(Context c, int requestCode) {
-        Intent open = new Intent(c, MainActivity.class).putExtra("alarm", true);
+        return openAppIntent(c, requestCode, true);
+    }
+
+    static PendingIntent openAppIntent(Context c, int requestCode, boolean alarm) {
+        Intent open = new Intent(c, MainActivity.class).putExtra("alarm", alarm);
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         return PendingIntent.getActivity(c, requestCode, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

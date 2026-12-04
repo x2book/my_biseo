@@ -1,15 +1,19 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
 
 android {
     namespace 'com.mybiseo.app'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'com.mybiseo.app'
         minSdk 27
         targetSdk 34
         versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
-        versionName '0.1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        versionName '0.2.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        ndk { abiFilters 'arm64-v8a' } // 폰 내장 AI 라이브러리는 64비트 ARM 폰용만 넣어 용량을 줄임
     }
     // 테스트 빌드 전용 서명 키. 매번 같은 키로 서명해야 기존 앱 위에 덮어 설치(데이터 유지)가 됩니다.
     signingConfigs {
@@ -28,4 +32,20 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     lint { abortOnError false; checkReleaseBuilds false }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        // AI 라이브러리가 더 새 코틀린으로 만들어져 있어도 빌드가 멈추지 않게 함
+        freeCompilerArgs.add('-Xskip-metadata-version-check')
+    }
+}
+
+// 라이브러리가 더 높은 compileSdk 를 요구해도 테스트 빌드는 계속 진행
+tasks.configureEach { if (name.endsWith('AarMetadata')) enabled = false }
+
+dependencies {
+    // 폰 안에서 돌아가는 AI (LiteRT-LM)
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'
 }

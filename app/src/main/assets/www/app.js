@@ -885,7 +885,9 @@ function HomeView({
   reaction,
   onPoke,
   onPat,
-  onOpenSchedule
+  onOpenSchedule,
+  locked,
+  onUnlock
 }) {
   const d = new Date(now),
     today = dateKey(d);
@@ -924,10 +926,15 @@ function HomeView({
     }
   }, /*#__PURE__*/React.createElement(AlertTriangle, {
     size: 13
-  }), "놓침 ", lateCount), /*#__PURE__*/React.createElement(ChevronRight, {
+  }), "놓침 ", lateCount), !locked && /*#__PURE__*/React.createElement(ChevronRight, {
     size: 18,
     className: "shrink-0 tx_sub"
-  })));
+  })), locked && /*#__PURE__*/React.createElement("button", {
+    onClick: onUnlock,
+    className: "main_btn py-3.5 text-[16px] flex items-center justify-center gap-2"
+  }, /*#__PURE__*/React.createElement(Hand, {
+    size: 18
+  }), "잠금 해제"));
 }
 
 /* 알림 등장 연출: 화면 전체를 덮고 비서가 포즈를 잡으며 일정을 알려 줌 */
@@ -1790,8 +1797,14 @@ function SettingsView({
   onToggleSound,
   onToggleNotif,
   onTestAlarm,
-  onReset
+  onReset,
+  lock,
+  aiNative,
+  onToggleLock,
+  onPickModel,
+  onRemoveModel
 }) {
+  const aiText = aiNative === 'ready' ? '준비됨 · 대화 탭에서 쓸 수 있어요' : aiNative === 'loading' ? '모델을 불러오는 중…' : aiNative.indexOf('copying') === 0 ? `모델 파일 복사 중… ${aiNative.split(':')[1] || 0}%` : aiNative.indexOf('error') === 0 ? `오류: ${aiNative.slice(6)}` : '모델 파일이 아직 없어요';
   const [call, setCall] = useState(data.callName);
   const [askReset, setAskReset] = useState(false);
   const permText = {
@@ -1897,7 +1910,50 @@ function SettingsView({
     on: data.settings.notif
   })), /*#__PURE__*/React.createElement("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, "알림 권한: ", permText, ". 이 화면을 열어 둔 동안에는 권한이 없어도 등장 알림이 떠요."))), /*#__PURE__*/React.createElement("div", {
+  }, "알림 권한: ", permText, ". 이 화면을 열어 둔 동안에는 권한이 없어도 등장 알림이 떠요."))), NATIVE && /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: onToggleLock,
+    "aria-pressed": lock.enabled,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-1"
+  }, /*#__PURE__*/React.createElement(Sparkles, {
+    size: 20,
+    className: lock.enabled ? 'tx_accent' : 'tx_sub'
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "잠금화면에서 비서 보기"), /*#__PURE__*/React.createElement(Switch, {
+    on: lock.enabled
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "켜 두면 화면을 껐다 켰을 때 잠금화면 위에 비서가 먼저 보여요. 콕 누르기·쓰다듬기와 다음 일정 확인만 되고, 나머지는 잠금을 풀어야 쓸 수 있어요."), lock.enabled && !lock.overlay && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] leading-snug",
+    style: {
+      color: '#e0465a'
+    }
+  }, "'다른 앱 위에 표시' 권한이 꺼져 있어요. 이 권한이 있어야 다른 앱을 쓰다가 화면을 꺼도 비서가 나타나요. 스위치를 껐다 켜면 권한 화면이 열려요."), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "잠금화면에 다음 일정 제목이 보이니, 남이 보면 안 되는 일정이 있으면 꺼 두세요. 상시 알림이 하나 떠 있고 배터리를 조금 더 써요.")), NATIVE && /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[15px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(MessageCircle, {
+    size: 20,
+    className: "tx_accent"
+  }), "폰 내장 AI 대화"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_ink leading-snug",
+    role: "status"
+  }, "상태: ", aiText), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: onPickModel,
+    disabled: aiNative === 'loading' || aiNative.indexOf('copying') === 0,
+    className: "flex-1 main_btn py-2.5 text-[14px]"
+  }, aiNative === 'ready' ? '다른 모델로 바꾸기' : 'AI 모델 파일 고르기'), (aiNative === 'ready' || aiNative.indexOf('error') === 0) && /*#__PURE__*/React.createElement("button", {
+    onClick: onRemoveModel,
+    className: "sub_btn px-4 py-2.5 text-[14px]"
+  }, "모델 지우기")), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "폰에 내려받은 ", /*#__PURE__*/React.createElement("b", null, ".litertlm"), " 모델 파일을 고르면 앱 안으로 복사해서 써요. 인터넷 없이 무료로 대화하고, 파일이 커서 복사에 몇 분 걸릴 수 있어요.")), /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-2"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onTestAlarm,
@@ -1989,7 +2045,7 @@ function ChatView({
     "aria-live": "polite"
   }, ai === 'none' && /*#__PURE__*/React.createElement("p", {
     className: "soft_card p-3 text-[13.5px] tx_sub leading-snug"
-  }, NATIVE ? '설치형 앱의 AI 대화는 폰 안에서 돌아가는 AI로 연결할 예정이에요. 이번 버전에는 아직 들어 있지 않아요.' : '이 화면에서는 AI 대화를 쓸 수 없어요. Claude에 로그인한 상태로 이 페이지를 열고, 처음 한 번 사용 동의를 하면 대화할 수 있어요.'), ai === 'loading' && /*#__PURE__*/React.createElement("p", {
+  }, NATIVE ? '폰 내장 AI 모델이 아직 준비되지 않았어요. 설정 탭의 폰 내장 AI 대화에서 모델 파일을 넣어 주세요.' : '이 화면에서는 AI 대화를 쓸 수 없어요. Claude에 로그인한 상태로 이 페이지를 열고, 처음 한 번 사용 동의를 하면 대화할 수 있어요.'), ai === 'loading' && /*#__PURE__*/React.createElement("p", {
     className: "text-[13px] tx_sub text-center py-2"
   }, "대화 준비 중…"), data.chat.length === 0 && ai === 'ready' && /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col items-start gap-1.5"
@@ -2057,6 +2113,26 @@ function App() {
   const sampleRef = useRef(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [draft, setDraft] = useState('');
+  const [aiNative, setAiNative] = useState('none'); // 설치형 앱의 폰 내장 AI 상태: none | copying:NN | loading | ready | error:…
+  const aiReq = useRef({
+    id: null,
+    resolve: null
+  });
+  const [lock, setLock] = useState({
+    enabled: false,
+    overlay: false,
+    locked: false
+  }); // 설치형 앱의 잠금화면 비서 상태
+  const readLock = () => {
+    try {
+      const v = JSON.parse(NATIVE.lockStatus() || '{}');
+      setLock(p => p.enabled === !!v.enabled && p.overlay === !!v.overlay && p.locked === !!v.locked ? p : {
+        enabled: !!v.enabled,
+        overlay: !!v.overlay,
+        locked: !!v.locked
+      });
+    } catch (e) {/* 무시 */}
+  };
   const soundRef = useRef(data.settings.sound);
   soundRef.current = data.settings.sound;
   const {
@@ -2207,6 +2283,7 @@ function App() {
     const tick = () => {
       const t = Date.now();
       setNow(t);
+      if (NATIVE && NATIVE.lockStatus) readLock();
       const d = dataRef.current;
       if (!activeOf(d)) return;
       const alerts = [];
@@ -2452,6 +2529,43 @@ function App() {
   /* ---------- AI 대화 (Claude에게 물어 비서 말투로 답함) ---------- */
   useEffect(() => {
     let alive = true;
+    if (NATIVE && NATIVE.aiStatus) {
+      // 설치형 앱: 폰 내장 AI
+      const apply = st => {
+        setAiNative(st);
+        setAi(st === 'ready' ? 'ready' : 'none');
+      };
+      window.__biseoAiStatus = apply;
+      window.__biseoAiPart = (id, text) => {
+        if (aiReq.current.id === id) setDraft(stripMood(text).text.split('\n').filter(l => !/^\s*\[일정/.test(l)).join('\n'));
+      };
+      window.__biseoAiDone = (id, ok, text) => {
+        const r = aiReq.current;
+        if (r.id === id && r.resolve) {
+          aiReq.current = {
+            id: null,
+            resolve: null
+          };
+          r.resolve({
+            ok,
+            text
+          });
+        }
+      };
+      window.__biseoLock = () => {
+        setView('home');
+        setEditing(null);
+      };
+      try {
+        apply(NATIVE.aiStatus());
+      } catch (e) {
+        apply('none');
+      }
+      readLock();
+      return () => {
+        alive = false;
+      };
+    }
     try {
       if (window.claude && window.claude.use) window.claude.use('sample').then(fn => {
         if (alive) {
@@ -2482,7 +2596,7 @@ function App() {
     const d = dataRef.current,
       c = activeOf(d),
       sample = sampleRef.current;
-    if (!c || !sample || chatBusy) return;
+    if (!c || chatBusy || !NATIVE && !sample) return;
     const p = personalityOf(c.personality),
       nowD = new Date();
     const hist = [...(d.chat || []), {
@@ -2591,21 +2705,74 @@ function App() {
       }
     }];
     let answer = '';
-    try {
-      const res = await sample(msgs, {
-        cache: false,
-        modelTier: 'quick',
-        tools,
-        onText: ({
-          text: whole
-        }) => setDraft(stripMood(whole).text)
+    if (NATIVE) {
+      /* 폰 내장 AI 는 도구 호출 대신 약속한 형식의 줄([일정추가]·[일정완료])로 일정을 처리한다 */
+      const sys = rules.replace(/일정을 추가·확인·완료해 달라는 말에는[^\n]*/, "일정을 추가해 달라고 하면 답변 마지막 줄에 정확히 '[일정추가] 제목|HH:MM|YYYY-MM-DD' 한 줄을 덧붙인다(오늘이면 날짜는 today, 내일이면 tomorrow 라고 써도 된다). 일정을 끝냈다고 하면 마지막 줄에 '[일정완료] 제목' 한 줄을 덧붙인다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.");
+      const talk = hist.slice(-9, -1).map(m => (m.role === 'user' ? '사용자: ' : '비서: ') + m.content).join('\n');
+      const id = 'q' + Date.now();
+      const res = await new Promise(resolve => {
+        aiReq.current = {
+          id,
+          resolve
+        };
+        try {
+          NATIVE.aiAsk(id, sys, (talk ? '[이전 대화]\n' + talk + '\n\n' : '') + '사용자: ' + text);
+        } catch (e) {
+          resolve({
+            ok: false,
+            text: 'AI를 부르지 못했어요.'
+          });
+        }
       });
-      answer = res && res.text ? res.text : '';
-    } catch (e) {
-      if (e && e.code === 'not_granted') {
-        setAi('none');
-        answer = '[worried] AI 대화 사용 동의가 없어서 답할 수 없어요.';
-      } else if (e && e.code === 'rate_limited') answer = '[worried] 지금은 대화 요청이 많아요. 잠시 뒤에 다시 말을 걸어 주세요.';else answer = e && e.text || '[worried] 답을 가져오지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
+      if (!res.ok) answer = '[worried] ' + res.text;else {
+        const notes = [];
+        answer = res.text.split('\n').filter(ln => {
+          const a = /^\s*\[일정추가\]\s*(.+?)\s*\|\s*(\d{1,2}):(\d{2})\s*(?:\|\s*(\d{4}-\d{2}-\d{2}|today|tomorrow)\s*)?$/.exec(ln);
+          if (a) {
+            const time = pad2(Number(a[2])) + ':' + a[3],
+              today = dateKey(new Date());
+            const date = /^\d{4}/.test(a[4] || '') ? a[4] : a[4] === 'tomorrow' ? addDays(today, 1) : null;
+            if (Number(a[2]) > 23 || Number(a[3]) > 59 || date && new Date(`${date}T${time}:00`).getTime() <= Date.now()) notes.push('(시각이 올바르지 않아 일정은 등록하지 못했어요)');else addTask({
+              title: a[1].slice(0, 24),
+              time,
+              date,
+              priority: 'mid'
+            });
+            return false;
+          }
+          const k = /^\s*\[일정완료\]\s*(.+?)\s*$/.exec(ln);
+          if (k) {
+            const t = dataRef.current.tasks.find(x => !x.done && (x.title.indexOf(k[1]) >= 0 || k[1].indexOf(x.title) >= 0));
+            if (t) update(prev => ({
+              ...prev,
+              tasks: prev.tasks.map(x => x.id === t.id ? {
+                ...x,
+                done: true,
+                snoozeUntil: null
+              } : x)
+            }));
+            return false;
+          }
+          return true;
+        }).concat(notes).join('\n').trim();
+      }
+    } else {
+      try {
+        const res = await sample(msgs, {
+          cache: false,
+          modelTier: 'quick',
+          tools,
+          onText: ({
+            text: whole
+          }) => setDraft(stripMood(whole).text)
+        });
+        answer = res && res.text ? res.text : '';
+      } catch (e) {
+        if (e && e.code === 'not_granted') {
+          setAi('none');
+          answer = '[worried] AI 대화 사용 동의가 없어서 답할 수 없어요.';
+        } else if (e && e.code === 'rate_limited') answer = '[worried] 지금은 대화 요청이 많아요. 잠시 뒤에 다시 말을 걸어 주세요.';else answer = e && e.text || '[worried] 답을 가져오지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
+      }
     }
     const out = stripMood(answer);
     update(prev => ({
@@ -2698,7 +2865,9 @@ function App() {
   }];
   const pendingCount = data.tasks.filter(t => !t.done).length;
   const clock = new Date(now);
-  const showChrome = char && !editing;
+  const locked = !!(NATIVE && lock.locked); // 폰이 잠긴 채로 잠금화면 위에 떠 있는 상태
+  const showChrome = char && (!editing || locked);
+  const shownView = locked ? 'home' : view;
   return /*#__PURE__*/React.createElement("div", {
     className: "h-full flex justify-center",
     onPointerDown: unlock
@@ -2732,7 +2901,7 @@ function App() {
     className: "font_display text-[22px] tx_ink num_tab shrink-0"
   }, pad2(clock.getHours()), ":", pad2(clock.getMinutes()))), /*#__PURE__*/React.createElement("main", {
     className: "flex-1 min-h-0 overflow-y-auto thin_scroll px-4 py-3"
-  }, editing ? /*#__PURE__*/React.createElement(CharEditor, {
+  }, editing && !locked ? /*#__PURE__*/React.createElement(CharEditor, {
     initial: editing.char,
     isNew: editing.isNew,
     canDelete: true,
@@ -2753,7 +2922,7 @@ function App() {
       char: c
     }),
     onNew: newChar
-  }) : view === 'home' ? /*#__PURE__*/React.createElement(HomeView, {
+  }) : shownView === 'home' ? /*#__PURE__*/React.createElement(HomeView, {
     data: data,
     char: char,
     images: images,
@@ -2762,8 +2931,16 @@ function App() {
     reaction: reaction,
     onPoke: onPoke,
     onPat: onPat,
-    onOpenSchedule: () => setView('schedule')
-  }) : view === 'chat' ? /*#__PURE__*/React.createElement(ChatView, {
+    onOpenSchedule: () => {
+      if (!locked) setView('schedule');
+    },
+    locked: locked,
+    onUnlock: () => {
+      try {
+        NATIVE.unlock();
+      } catch (e) {/* 무시 */}
+    }
+  }) : shownView === 'chat' ? /*#__PURE__*/React.createElement(ChatView, {
     data: data,
     char: char,
     images: images,
@@ -2776,14 +2953,14 @@ function App() {
       ...p,
       chat: []
     }))
-  }) : view === 'schedule' ? /*#__PURE__*/React.createElement(ScheduleView, {
+  }) : shownView === 'schedule' ? /*#__PURE__*/React.createElement(ScheduleView, {
     data: data,
     char: char,
     now: now,
     onAdd: addTask,
     onToggle: toggleTask,
     onDelete: deleteTask
-  }) : view === 'chars' ? /*#__PURE__*/React.createElement(RosterView, {
+  }) : shownView === 'chars' ? /*#__PURE__*/React.createElement(RosterView, {
     data: data,
     images: images,
     onSelect: selectChar,
@@ -2814,8 +2991,26 @@ function App() {
     })),
     onToggleNotif: toggleNotif,
     onTestAlarm: testAlarm,
-    onReset: reset
-  })), showChrome && /*#__PURE__*/React.createElement("nav", {
+    onReset: reset,
+    lock: lock,
+    aiNative: aiNative,
+    onToggleLock: () => {
+      try {
+        NATIVE.setLockScreen(!lock.enabled);
+      } catch (e) {/* 무시 */}
+      setTimeout(readLock, 300);
+    },
+    onPickModel: () => {
+      try {
+        NATIVE.aiPickModel();
+      } catch (e) {/* 무시 */}
+    },
+    onRemoveModel: () => {
+      try {
+        NATIVE.aiRemoveModel();
+      } catch (e) {/* 무시 */}
+    }
+  })), showChrome && !locked && /*#__PURE__*/React.createElement("nav", {
     className: "tab_bar mx-4 mb-3 p-1.5 grid grid-cols-5 gap-1",
     "aria-label": "화면 전환"
   }, tabs.map(t => /*#__PURE__*/React.createElement("button", {
