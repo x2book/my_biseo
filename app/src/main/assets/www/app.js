@@ -36,7 +36,16 @@ const {
   Send,
   Wand2,
   Palette,
-  ChevronLeft
+  ChevronLeft,
+  Sun,
+  Cloud,
+  CloudSun,
+  CloudFog,
+  CloudDrizzle,
+  CloudRain,
+  CloudSnow,
+  CloudLightning,
+  MapPin
 } = LucideReact;
 const STORAGE_KEY = 'my_biseo_v1';
 const IMAGE_KEY = 'my_biseo_img_';
@@ -252,6 +261,108 @@ const dayLabel = (key, today) => {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`;
 };
 const personalityOf = id => PERSONALITIES.find(p => p.id === id) || PERSONALITIES[0];
+/* 말투를 바꿨을 때 쓰는 대사: 성격별 기본 말투의 반대쪽(츤데레는 존댓말판, 나머지는 반말판) */
+const ALT_LINES = {
+  "sweet": {
+    "greet": ["{u}, 오늘도 잘 부탁해. 내가 곁에서 챙길게.", "어서 와, {u}. 오늘 일정 같이 살펴볼까?", "무리하지 않아도 돼. 하나씩 같이 하자."],
+    "poke": ["앗, 깜짝이야! 불렀어?", "후훗, 간지러워, {u}.", "응, 응! 여기 있어."],
+    "pat": ["에헤헤… 쓰다듬어 주니까 기분 좋다.", "{u} 손, 따뜻하네.", "칭찬받는 기분이야. 더 힘낼게!"],
+    "soon": ["{u}, {m}분 뒤에 '{t}' 있어. 슬슬 준비할까?", "'{t}'까지 {m}분 남았어. 물 한 잔 마시고 가."],
+    "now": ["{u}, {h}이야! '{t}' 시작할 시간이야.", "'{t}' 시간 됐어. 잘 다녀와!"],
+    "praise": ["'{t}' 끝냈네! 정말 수고했어.", "역시 {u}! 내가 다 뿌듯해."],
+    "missed": ["{u}, '{t}' 시간이 지났어. 혹시 무슨 일 있었어?", "'{t}' 놓쳤어. 괜찮아, 다시 잡아 줄게."],
+    "morning": ["좋은 아침이야, {u}. 오늘도 내가 챙길게."],
+    "lunch": ["{u}, 점심은 챙겨 먹었어? 든든히 먹어야 해."],
+    "night": ["{u}, 밤이 깊었어. 슬슬 쉬어야지."],
+    "clear": ["오늘 일정은 다 끝냈어! 정말 수고했어."],
+    "near": ["{u}, 곧 '{t}' 있어. {m}분 남았어."]
+  },
+  "tsun": {
+    "greet": ["오셨어요? …딱히 기다린 건 아니거든요.", "흥, 오늘 일정은 제가 봐 드릴 테니 고마운 줄 아세요.", "늦지나 마세요. 제 체면도 있으니까요."],
+    "poke": ["꺅! 가, 갑자기 누르지 마세요!", "뭐예요, 용건 있으면 말로 하세요!", "…한 번만 더 누르면 화낼 거예요?"],
+    "pat": ["누, 누가 쓰다듬으래요! …그만하라곤 안 했어요.", "흥… 오늘만 봐 드리는 거예요.", "바보… 머리 헝클어지잖아요."],
+    "soon": ["{m}분 뒤에 '{t}'예요. 까먹을까 봐 말해 주는 거 아니거든요!", "'{t}' 곧이에요. 빨리 준비하세요, 느림보."],
+    "now": ["{h}! '{t}' 할 시간이에요. 두 번 말 안 해요!", "'{t}' 시작이에요. 얼른 가세요, 제가 지켜볼 거니까요."],
+    "praise": ["흥, '{t}' 정도는 당연히 해야죠. …잘했어요.", "뭐, 나쁘지 않네요. 조금은 인정해 드릴게요."],
+    "missed": ["'{t}' 놓쳤잖아요! 제가 말했죠? …걱정했단 말이에요.", "하아, '{t}' 지나갔어요. 다음엔 정신 차리세요."],
+    "morning": ["…좋은 아침이에요. 늦잠 안 잤네요, 의외예요."],
+    "lunch": ["밥은 먹었어요? …걱정돼서 묻는 건 아니에요."],
+    "night": ["아직도 안 자요? …몸 상하면 제가 곤란하다고요."],
+    "clear": ["오늘 일정 다 끝냈네요. 뭐, 조금은 대단해요."],
+    "near": ["'{t}' {m}분 남았어요. 잊은 거 아니죠?"]
+  },
+  "cool": {
+    "greet": ["좋은 하루야, {u}. 오늘 일정 브리핑 준비됐어.", "왔구나. 우선순위대로 정리해 뒀어.", "지시만 줘. 바로 처리할게."],
+    "poke": ["…용건을 말해.", "업무 중이야, {u}.", "눌러도 보고서는 빨라지지 않아."],
+    "pat": ["…업무 평가로 받아들일게.", "흠. 나쁘지 않네.", "…한 번 더 해도 돼."],
+    "soon": ["{m}분 뒤 '{t}' 일정이야. 준비해 둬.", "'{t}' {m}분 전이야. 이동 시간 고려해."],
+    "now": ["{h}이야. '{t}' 시작 시각이야.", "'{t}' 일정 시각이 됐어. 이동해."],
+    "praise": ["'{t}' 완료 확인했어. 깔끔한 처리였어.", "예정대로 마쳤네. 기록해 둘게."],
+    "missed": ["'{t}' 일정이 지났어. 재조정이 필요해.", "{u}, '{t}' 일정을 놓쳤어. 사유를 확인할게."],
+    "morning": ["좋은 아침. 오늘 일정부터 확인하자."],
+    "lunch": ["점심시간이야. 먹고 나서 진행하자."],
+    "night": ["늦은 시각이야. 쉬는 걸 권해."],
+    "clear": ["오늘 일정은 모두 완료됐어."],
+    "near": ["'{t}'까지 {m}분 남았어."]
+  },
+  "genki": {
+    "greet": ["{u}! 오늘도 힘차게 가 보자, 아자!", "안녕! 오늘 할 일, 내가 다 외워 왔어!", "기다리고 있었어! 뭐부터 할까?"],
+    "poke": ["꺄핫! 놀랐잖아!", "응응응! 불렀어?!", "에잇, 나도 콕!"],
+    "pat": ["와아, 칭찬이다! 더 해 줘!", "헤헤, 기운이 막 솟아!", "쓰담쓰담 충전 완료!"],
+    "soon": ["{u}! {m}분 뒤 '{t}'야! 준비, 준비!", "'{t}' 곧 시작! 지금 출발하면 딱이야!"],
+    "now": ["{h} 땡! '{t}' 할 시간이야, 출발!", "지금이야! '{t}', 파이팅!"],
+    "praise": ["'{t}' 클리어! {u} 최고야!", "해냈다! 이 기세로 다음 것도 가자!"],
+    "missed": ["어라, '{t}' 지나가 버렸어! 괜찮아?", "'{t}' 놓쳤어! 지금이라도 달려가자!"],
+    "morning": ["좋은 아침이야, {u}! 오늘도 달려 보자!"],
+    "lunch": ["점심시간이다! 맛있는 거 먹고 힘내자!"],
+    "night": ["벌써 밤이야! 내일을 위해 충전하자!"],
+    "clear": ["오늘 일정 올 클리어! 최고야!"],
+    "near": ["'{t}' {m}분 전이야! 두근두근!"]
+  },
+  "lazy": {
+    "greet": ["하암… 왔어, {u}… 오늘도 적당히 하자…", "안녕… 일정은… 내가 보긴 봤어…", "천천히 해도 돼… 하루는 기니까…"],
+    "poke": ["으응… 깨우지 마…", "아야… 살살…", "…자는 거 아니야. 눈만 감은 거야…"],
+    "pat": ["음… 그거 좋다… 계속해 줘…", "쓰다듬어 주면… 더 졸린데…", "후아… 녹는다…"],
+    "soon": ["{m}분 뒤에 '{t}' 있대… 슬슬 일어날까…", "'{t}' 곧이야… 귀찮아도 가야지…"],
+    "now": ["{h}이네… '{t}' 할 시간이야… 다녀와…", "'{t}' 시작이래… 끝나면 같이 쉬자…"],
+    "praise": ["'{t}' 끝냈네… 대단해… 이제 쉬자…", "수고했어… 나도 덩달아 뿌듯하네…"],
+    "missed": ["'{t}' 지나갔네… 뭐, 그럴 수도 있지… 다음엔 가자…", "'{t}' 놓쳤어… 괜찮아? 무슨 일 있는 건 아니지…"],
+    "morning": ["하암… 좋은 아침… 조금만 더 자고 싶다…"],
+    "lunch": ["점심 먹고… 낮잠 어때…"],
+    "night": ["밤이네… 같이 자러 가자…"],
+    "clear": ["오늘 일정 다 끝났어… 이제 누워도 돼…"],
+    "near": ["'{t}'… {m}분 남았대…"]
+  },
+  "strict": {
+    "greet": ["{u}, 오늘 일정은 빈틈없이 진행한다.", "시간은 약속이야. 오늘도 엄수해.", "왔군. 할 일이 쌓여 있어."],
+    "poke": ["장난칠 시간에 일정부터 확인해.", "{u}. 집중해.", "…한 번은 봐줄게."],
+    "pat": ["…지금 뭐 하는 거야. …계속해도 뭐라 하진 않을게.", "칭찬은 결과로 받겠어.", "…흠. 오늘은 특별히 허락할게."],
+    "soon": ["{m}분 뒤 '{t}'야. 지각은 용납 안 해.", "'{t}'까지 {m}분. 지금 바로 준비해."],
+    "now": ["{h} 정각. '{t}' 시작해.", "'{t}' 시간이야. 지체 없이 움직여."],
+    "praise": ["'{t}' 완료. 잘했어. 이 수준을 유지해.", "약속을 지켰군. 인정할게."],
+    "missed": ["'{t}' 일정을 놓쳤어. 반성하고 다시 잡아.", "{u}, '{t}' 시각이 지났어. 이런 일이 반복되면 곤란해."],
+    "morning": ["좋은 아침. 오늘 계획에 차질 없도록 해."],
+    "lunch": ["식사 시간이야. 끼니 거르지 마."],
+    "night": ["취침 시각이야. 내일 일정에 지장 없게 해."],
+    "clear": ["오늘 일정을 모두 마쳤군. 훌륭해."],
+    "near": ["'{t}'까지 {m}분. 준비는 끝났어?"]
+  }
+};
+/* 성격별 기본 말투 */
+const BASE_SPEECH = {
+  sweet: 'polite',
+  tsun: 'casual',
+  cool: 'polite',
+  genki: 'polite',
+  lazy: 'polite',
+  strict: 'polite'
+};
+const speechOf = char => char.speech === 'polite' || char.speech === 'casual' ? char.speech : BASE_SPEECH[char.personality] || 'polite';
+/* 캐릭터의 성격 + 말투(존댓말·반말)에 맞는 대사 묶음 */
+const linesOf = char => {
+  const p = personalityOf(char.personality);
+  return speechOf(char) === (BASE_SPEECH[p.id] || 'polite') ? p.lines : ALT_LINES[p.id] || p.lines;
+};
 const remainText = ms => {
   const m = Math.max(1, Math.ceil(ms / MIN));
   return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분 남음` : `${m}분 남음`;
@@ -265,6 +376,11 @@ const freshData = () => ({
   bg: null,
   bgs: [],
   chat: [],
+  region: {
+    name: '서울',
+    lat: 37.5665,
+    lon: 126.978
+  },
   settings: {
     sound: true,
     notif: false
@@ -287,7 +403,8 @@ function loadData() {
       personality: c.personality,
       view: c.view,
       zoom: c.zoom,
-      offY: c.offY
+      offY: c.offY,
+      speech: c.speech
     })); // 예전 기본(조합형) 캐릭터는 제거
     if (!d.chars.some(c => c.id === d.activeId)) d.activeId = null;
     d.bgs = (d.bgs || []).filter(b => b && b.id);
@@ -312,7 +429,7 @@ function syncNativeAlarms(d) {
       now = Date.now(),
       list = [];
     if (c) {
-      const L = personalityOf(c.personality).lines;
+      const L = linesOf(c);
       d.tasks.forEach(t => {
         if (t.done) return;
         const due = dueTs(t);
@@ -379,6 +496,138 @@ function storeImage(key, dataUrl) {
     return false;
   }
 }
+/* ---------- 바깥 정보 가져오기 (날씨·백과·뉴스) ----------
+   앱에서는 폰이 대신 받아 오고(허용된 주소만), 웹에서는 브라우저가 직접 요청한다. 실패하면 null */
+const netWaiters = {};
+if (typeof window !== 'undefined') window.__biseoHttp = (id, ok, body) => {
+  const w = netWaiters[id];
+  if (w) {
+    delete netWaiters[id];
+    w(ok ? body : null);
+  }
+};
+function netGet(url) {
+  return new Promise(resolve => {
+    if (NATIVE && NATIVE.httpGet) {
+      const id = 'h' + Date.now() + Math.random().toString(36).slice(2, 7);
+      netWaiters[id] = resolve;
+      setTimeout(() => {
+        if (netWaiters[id]) {
+          delete netWaiters[id];
+          resolve(null);
+        }
+      }, 15000);
+      try {
+        NATIVE.httpGet(id, url);
+      } catch (e) {
+        delete netWaiters[id];
+        resolve(null);
+      }
+      return;
+    }
+    try {
+      fetch(url).then(r => r.ok ? r.text() : null).then(resolve, () => resolve(null));
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+const netJson = async url => {
+  const t = await netGet(url);
+  if (!t) return null;
+  try {
+    return JSON.parse(t);
+  } catch (e) {
+    return null;
+  }
+};
+/* 날씨 코드(WMO) → 한글 표현과 아이콘 종류 */
+const wmoOf = c => c === 0 ? {
+  label: '맑음',
+  icon: 'sun'
+} : c <= 2 ? {
+  label: '구름 조금',
+  icon: 'cloudsun'
+} : c === 3 ? {
+  label: '흐림',
+  icon: 'cloud'
+} : c <= 48 ? {
+  label: '안개',
+  icon: 'fog'
+} : c <= 57 ? {
+  label: '이슬비',
+  icon: 'drizzle'
+} : c <= 67 ? {
+  label: '비',
+  icon: 'rain'
+} : c <= 77 ? {
+  label: '눈',
+  icon: 'snow'
+} : c <= 82 ? {
+  label: '소나기',
+  icon: 'rain'
+} : c <= 86 ? {
+  label: '눈',
+  icon: 'snow'
+} : {
+  label: '뇌우',
+  icon: 'storm'
+};
+/* 지역 이름 → 좌표 (Open-Meteo 지오코딩) */
+async function geocode(name) {
+  const j = await netJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=ko&format=json`);
+  const r = j && j.results && j.results[0];
+  return r ? {
+    name: r.name,
+    lat: r.latitude,
+    lon: r.longitude
+  } : null;
+}
+/* 7일 예보 (Open-Meteo, 무료·키 없음) */
+async function fetchWeather(region) {
+  const j = await netJson(`https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`);
+  if (!j || !j.daily || !Array.isArray(j.daily.time)) return null;
+  const dl = j.daily;
+  return {
+    name: region.name,
+    at: Date.now(),
+    now: j.current && typeof j.current.temperature_2m === 'number' ? {
+      temp: Math.round(j.current.temperature_2m),
+      code: j.current.weather_code
+    } : null,
+    days: dl.time.map((t, i) => ({
+      date: t,
+      code: dl.weather_code[i],
+      max: Math.round(dl.temperature_2m_max[i]),
+      min: Math.round(dl.temperature_2m_min[i]),
+      pop: dl.precipitation_probability_max && dl.precipitation_probability_max[i] != null ? dl.precipitation_probability_max[i] : null
+    }))
+  };
+}
+const weatherText = (w, today) => `${w.name} 날씨: ` + (w.now ? `지금 ${w.now.temp}도 ${wmoOf(w.now.code).label}. ` : '') + w.days.map(x => `${dayLabel(x.date, today)} ${wmoOf(x.code).label}, 최저 ${x.min}도 최고 ${x.max}도` + (x.pop != null ? `, 강수확률 ${x.pop}%` : '')).join(' / ');
+/* 한국어 위키백과에서 관련 문서의 첫머리를 가져옴 */
+async function wikiSearch(q) {
+  const j = await netJson(`https://ko.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=2&prop=extracts&exintro=1&explaintext=1&exchars=420&exlimit=2&format=json&origin=*`);
+  const pages = j && j.query && j.query.pages ? Object.keys(j.query.pages).map(k => j.query.pages[k]) : [];
+  return pages.sort((a, b) => (a.index || 0) - (b.index || 0)).map(p => `${p.title}: ${(p.extract || '').replace(/\s+/g, ' ').trim()}`).filter(x => x.length > 12).join('\n');
+}
+/* 구글 뉴스 검색 피드에서 최근 기사 제목 5개 */
+async function newsSearch(q) {
+  const t = await netGet(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=ko&gl=KR&ceid=KR:ko`);
+  if (!t) return '';
+  try {
+    const doc = new DOMParser().parseFromString(t, 'text/xml');
+    return Array.prototype.slice.call(doc.querySelectorAll('item'), 0, 5).map(it => {
+      const ti = it.querySelector('title'),
+        pd = it.querySelector('pubDate'),
+        dt = pd ? new Date(pd.textContent) : null;
+      return '- ' + (ti ? ti.textContent : '') + (dt && !isNaN(dt.getTime()) ? ` (${dt.getMonth() + 1}/${dt.getDate()})` : '');
+    }).join('\n');
+  } catch (e) {
+    return '';
+  }
+}
+
 /* 가장자리에서 이어진 배경색을 지워 캐릭터만 남김 (단색·단순 배경용). px: RGBA 배열, tol: 색 허용치 */
 function removeBackground(px, w, h, tol) {
   const n = w * h,
@@ -704,14 +953,15 @@ const FX_ICON = {
     strokeLinecap: "round"
   }))
 };
+/* 효과는 캐릭터 뒤(장면의 양옆 위쪽)에 놓아 얼굴을 가리지 않는다. [종류, 왼쪽%, 위%, 크기, 지연] */
 const FX_SET = {
-  happy: [['sparkle', 14, 6, 30, 0], ['sparkle', 76, 16, 22, .4], ['note', 80, 2, 26, .2]],
-  shy: [['blush', 26, 22, 26, 0], ['blush', 62, 22, 26, 0], ['heart', 78, 4, 24, .3], ['heart', 12, 10, 18, .7]],
-  pout: [['anger', 74, 2, 34, 0], ['puff', 12, 20, 22, .3]],
-  worried: [['sweat', 76, 6, 26, 0], ['gloom', 14, 0, 30, .2]],
-  surprised: [['bang', 78, 0, 40, 0], ['bang', 12, 6, 28, .15]],
-  sleepy: [['zzz', 72, 0, 26, 0]],
-  thinking: [['dots', 74, 2, 30, 0]]
+  happy: [['sparkle', 6, 8, 30, 0], ['sparkle', 84, 4, 24, .4], ['note', 86, 30, 26, .2]],
+  shy: [['heart', 84, 6, 28, 0], ['heart', 6, 12, 22, .3], ['heart', 78, 36, 18, .7]],
+  pout: [['anger', 82, 4, 36, 0], ['puff', 6, 14, 24, .3]],
+  worried: [['sweat', 84, 6, 28, 0], ['gloom', 6, 2, 30, .2]],
+  surprised: [['bang', 85, 0, 42, 0], ['bang', 7, 6, 30, .15]],
+  sleepy: [['zzz', 74, 4, 26, 0]],
+  thinking: [['dots', 76, 6, 30, 0]]
 };
 function MoodFx({
   mood
@@ -810,7 +1060,9 @@ function CharScene({
     "aria-live": "polite"
   }, speech.text), isBust(char) ? /*#__PURE__*/React.createElement("div", {
     className: "relative flex-1 overflow-hidden"
-  }, /*#__PURE__*/React.createElement("div", {
+  }, /*#__PURE__*/React.createElement(MoodFx, {
+    mood: reaction ? reaction.mood : null
+  }), /*#__PURE__*/React.createElement("div", {
     className: "absolute inset-x-0 bottom-0 flex justify-center items-start",
     style: {
       top: dropOf(char)
@@ -837,15 +1089,15 @@ function CharScene({
     slot: slotOfMood(reaction),
     size: 236 * zoomOf(char),
     free: true
-  }), /*#__PURE__*/React.createElement(MoodFx, {
-    mood: reaction ? reaction.mood : null
   }))), /*#__PURE__*/React.createElement("p", {
     className: "scene_hint absolute left-1/2 -translate-x-1/2 bottom-2 text-[11.5px] px-2.5 py-0.5 flex items-center gap-1 whitespace-nowrap"
   }, /*#__PURE__*/React.createElement(Hand, {
     size: 12
   }), "콕 누르거나 쓰다듬어 보세요")) : /*#__PURE__*/React.createElement("div", {
     className: "relative flex-1 flex flex-col items-center justify-end pb-4"
-  }, /*#__PURE__*/React.createElement("button", {
+  }, /*#__PURE__*/React.createElement(MoodFx, {
+    mood: reaction ? reaction.mood : null
+  }), /*#__PURE__*/React.createElement("button", {
     type: "button",
     className: 'girl_holder ' + anim,
     "aria-label": `${char.name} 터치하기 (누르거나 문지르기)`,
@@ -866,8 +1118,6 @@ function CharScene({
     images: images,
     slot: slotOfMood(reaction),
     size: 236
-  }), /*#__PURE__*/React.createElement(MoodFx, {
-    mood: reaction ? reaction.mood : null
   })), /*#__PURE__*/React.createElement("div", {
     className: "girl_shadow"
   }), /*#__PURE__*/React.createElement("p", {
@@ -876,6 +1126,59 @@ function CharScene({
     size: 12
   }), "콕 누르거나 쓰다듬어 보세요")));
 }
+const WEATHER_ICON = {
+  sun: Sun,
+  cloudsun: CloudSun,
+  cloud: Cloud,
+  fog: CloudFog,
+  drizzle: CloudDrizzle,
+  rain: CloudRain,
+  snow: CloudSnow,
+  storm: CloudLightning
+};
+/* 홈 화면 날씨: 지금 기온 + 오늘 최고·최저·강수확률 + 내일 */
+function WeatherCard({
+  weather,
+  today
+}) {
+  const t0 = weather.days.find(x => x.date === today) || weather.days[0],
+    t1 = weather.days.find(x => x.date === addDays(today, 1));
+  const cur = wmoOf(weather.now ? weather.now.code : t0.code),
+    Icon = WEATHER_ICON[cur.icon] || Cloud,
+    NextIcon = t1 ? WEATHER_ICON[wmoOf(t1.code).icon] || Cloud : null;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "soft_card px-3.5 py-2.5 flex items-center gap-3",
+    "aria-label": `${weather.name} 날씨`
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
+    style: {
+      background: '#e6f3ff',
+      color: '#3f8fe0'
+    }
+  }, /*#__PURE__*/React.createElement(Icon, {
+    size: 22
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "flex-1 min-w-0"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[15px] tx_ink leading-tight num_tab"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "font_display text-[19px]"
+  }, weather.now ? weather.now.temp : t0.max, "°"), " ", cur.label, " ", /*#__PURE__*/React.createElement("span", {
+    className: "tx_sub text-[12.5px]"
+  }, "· ", weather.name)), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-tight mt-0.5 num_tab"
+  }, "최고 ", t0.max, "° · 최저 ", t0.min, "°", t0.pop != null ? ` · 비 올 확률 ${t0.pop}%` : '')), t1 && /*#__PURE__*/React.createElement("div", {
+    className: "shrink-0 text-right"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[11.5px] tx_sub leading-tight"
+  }, "내일"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_ink leading-tight num_tab flex items-center gap-1 justify-end"
+  }, /*#__PURE__*/React.createElement(NextIcon, {
+    size: 15
+  }), t1.max, "° / ", t1.min, "°"), t1.pop != null && /*#__PURE__*/React.createElement("p", {
+    className: "text-[11px] tx_sub leading-tight num_tab"
+  }, "비 ", t1.pop, "%")));
+}
 function HomeView({
   data,
   char,
@@ -883,6 +1186,7 @@ function HomeView({
   now,
   speech,
   reaction,
+  weather,
   onPoke,
   onPat,
   onOpenSchedule,
@@ -905,6 +1209,9 @@ function HomeView({
     reaction: reaction,
     onPoke: onPoke,
     onPat: onPat
+  }), weather && /*#__PURE__*/React.createElement(WeatherCard, {
+    weather: weather,
+    today: today
   }), /*#__PURE__*/React.createElement("button", {
     onClick: onOpenSchedule,
     className: "soft_card px-3.5 py-3 text-left flex items-center gap-2.5"
@@ -983,8 +1290,6 @@ function AlarmOverlay({
     images: images,
     slot: "alert",
     size: 250
-  }), /*#__PURE__*/React.createElement(MoodFx, {
-    mood: "happy"
   }))), /*#__PURE__*/React.createElement("div", {
     className: "relative z-10 w-full max-w-[430px] px-5 pb-6 flex flex-col gap-3"
   }, /*#__PURE__*/React.createElement("p", {
@@ -1542,7 +1847,7 @@ function CharEditor({
     size: 112
   })), /*#__PURE__*/React.createElement("p", {
     className: "speech_bubble speech_bubble_left flex-1 px-3.5 py-2.5 text-[13.5px] leading-snug mb-6"
-  }, fillLine(p.lines.greet[0], callName))), /*#__PURE__*/React.createElement("div", {
+  }, fillLine(linesOf(c).greet[0], callName))), /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-3"
   }, /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col gap-1.5"
@@ -1758,6 +2063,26 @@ function CharEditor({
   }, o.label), /*#__PURE__*/React.createElement("span", {
     className: "block text-[11.5px] leading-tight opacity-80"
   }, o.desc))))), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_sub"
+  }, "말투"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1.5"
+  }, /*#__PURE__*/React.createElement(Chip, {
+    on: speechOf(c) === 'polite',
+    onClick: () => setC({
+      ...c,
+      speech: 'polite'
+    })
+  }, "존댓말"), /*#__PURE__*/React.createElement(Chip, {
+    on: speechOf(c) === 'casual',
+    onClick: () => setC({
+      ...c,
+      speech: 'casual'
+    })
+  }, "반말")), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "알림·터치 반응·AI 대화가 모두 이 말투로 바뀌어요. 위 말풍선에서 미리 볼 수 있어요.")), /*#__PURE__*/React.createElement("div", {
     className: "flex gap-2"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onCancel,
@@ -1802,8 +2127,20 @@ function SettingsView({
   aiNative,
   onToggleLock,
   onPickModel,
-  onRemoveModel
+  onRemoveModel,
+  weather,
+  onRegion
 }) {
+  const [regionName, setRegionName] = useState(data.region.name);
+  const [regionMsg, setRegionMsg] = useState('');
+  const saveRegion = async e => {
+    e.preventDefault();
+    const n = regionName.trim();
+    if (!n) return;
+    setRegionMsg('찾는 중…');
+    const ok = await onRegion(n);
+    setRegionMsg(ok ? '지역을 바꿨어요.' : '지역을 찾지 못했어요. 시·군·구 이름으로 다시 입력하거나 인터넷 연결을 확인해 주세요.');
+  };
   let aiProvider = '';
   try {
     aiProvider = NATIVE && NATIVE.aiProvider ? NATIVE.aiProvider() : '';
@@ -1865,7 +2202,33 @@ function SettingsView({
       setCall(n);
       onCallName(n);
     }
-  }, n)))), /*#__PURE__*/React.createElement("div", {
+  }, n)))), /*#__PURE__*/React.createElement("form", {
+    className: "soft_card p-3 flex flex-col gap-2",
+    onSubmit: saveRegion
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "region_input",
+    className: "text-[13px] tx_sub flex items-center gap-1.5"
+  }, /*#__PURE__*/React.createElement(MapPin, {
+    size: 15
+  }), "날씨 지역 (지금: ", data.region.name, ")"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("input", {
+    id: "region_input",
+    className: "field_input flex-1 px-4 py-2.5 text-[15px]",
+    maxLength: 20,
+    placeholder: "예: 서울, 부산, 성남",
+    value: regionName,
+    onChange: e => setRegionName(e.target.value)
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    disabled: !regionName.trim(),
+    className: "main_btn px-4 text-[14px] shrink-0"
+  }, "저장")), regionMsg && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_ink leading-snug",
+    role: "status"
+  }, regionMsg), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, weather ? '홈 화면 날씨와 대화의 날씨 답변에 쓰여요.' : '지금은 날씨를 받아 오지 못하고 있어요. 설치형 앱에서 인터넷에 연결되면 표시돼요.', " 날씨 자료: Open-Meteo")), /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-1"
   }, /*#__PURE__*/React.createElement("button", {
     onClick: onToggleSound,
@@ -2028,6 +2391,8 @@ function ChatView({
     bg: data.bg,
     images: images,
     tone: sceneTone(char)
+  }), /*#__PURE__*/React.createElement(MoodFx, {
+    mood: busy ? 'thinking' : reaction ? reaction.mood : null
   }), /*#__PURE__*/React.createElement("span", {
     className: 'girl_holder ' + (busy ? 'girl_anim_breathe' : animOf(reaction)),
     style: {
@@ -2040,8 +2405,6 @@ function ChatView({
     slot: busy ? 'idle' : slotOfMood(reaction),
     size: 150 * (isBust(char) ? zoomOf(char) * 1.15 : 1),
     free: isBust(char)
-  }), /*#__PURE__*/React.createElement(MoodFx, {
-    mood: busy ? 'thinking' : reaction ? reaction.mood : null
   })), data.chat.length > 0 && /*#__PURE__*/React.createElement("button", {
     onClick: onClear,
     className: "scene_hint absolute right-3 top-3 px-2.5 py-1 text-[12px]"
@@ -2057,7 +2420,7 @@ function ChatView({
     className: "flex flex-col items-start gap-1.5"
   }, /*#__PURE__*/React.createElement("p", {
     className: "chat_bubble chat_bubble_ai px-3.5 py-2.5 text-[14.5px] leading-snug"
-  }, fillLine(personalityOf(char.personality).lines.greet[1], data.callName)), /*#__PURE__*/React.createElement("div", {
+  }, fillLine(linesOf(char).greet[1], data.callName)), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-1.5"
   }, tips.map(t => /*#__PURE__*/React.createElement("button", {
     key: t,
@@ -2119,6 +2482,26 @@ function App() {
   const sampleRef = useRef(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [draft, setDraft] = useState('');
+  const [weather, setWeather] = useState(null); // 홈 화면 날씨 (받아 오지 못하면 null → 카드 숨김)
+  const refreshWeather = async () => {
+    const w = await fetchWeather(dataRef.current.region);
+    if (w) setWeather(w);
+  };
+  useEffect(() => {
+    refreshWeather();
+    const id = setInterval(refreshWeather, 30 * MIN);
+    return () => clearInterval(id);
+  }, [data.region.name]);
+  /* 지역 이름으로 날씨 지역 바꾸기. 못 찾으면 false */
+  const setRegion = async name => {
+    const r = await geocode(name);
+    if (!r) return false;
+    update(p => ({
+      ...p,
+      region: r
+    }));
+    return true;
+  };
   const [aiNative, setAiNative] = useState('none'); // 설치형 앱의 폰 내장 AI 상태: none | copying:NN | loading | ready | error:…
   const aiReq = useRef({
     id: null,
@@ -2180,7 +2563,7 @@ function App() {
   const line = (kind, task, m) => {
     const d = dataRef.current,
       c = activeOf(d);
-    return c ? fillLine(pick(personalityOf(c.personality).lines[kind]), d.callName, task, m) : '';
+    return c ? fillLine(pick(linesOf(c)[kind]), d.callName, task, m) : '';
   };
 
   /* 등장 알림 열기 (이미 떠 있으면 대기열에 넣었다가 차례로 보여 줌) */
@@ -2615,7 +2998,7 @@ function App() {
     }));
     setChatBusy(true);
     setDraft('');
-    const rules = [`너는 '${c.name}'라는 이름의 개인 비서 캐릭터다. 성격은 '${p.label}'(${p.desc})이고 사용자를 '${d.callName}'(이)라고 부른다.`, `말투 예시: ${p.lines.greet.concat(p.lines.praise).map(x => fillLine(x, d.callName, {
+    const rules = [`너는 '${c.name}'라는 이름의 개인 비서 캐릭터다. 성격은 '${p.label}'(${p.desc})이고 사용자를 '${d.callName}'(이)라고 부른다.`, `말투: 반드시 ${speechOf(c) === 'casual' ? '반말' : '존댓말'}만 쓴다. 예시: ${linesOf(c).greet.concat(linesOf(c).praise).map(x => fillLine(x, d.callName, {
       title: '회의',
       time: '15:00'
     })).join(' / ')}`, '규칙: 한국어로 1~3문장만, 위 말투를 끝까지 유지한다. 답변 맨 앞에 표정 태그 [normal] [happy] [shy] [pout] [worried] [surprised] 중 하나를 꼭 붙인다.', '일정을 추가·확인·완료해 달라는 말에는 반드시 도구를 써서 실제로 처리한 뒤 결과를 말한다. 시각이 분명하지 않으면 도구를 쓰지 말고 몇 시인지 되묻는다. 시각은 24시간제 HH:MM, 날짜는 YYYY-MM-DD로 넘긴다(내일·모레·다음 주 같은 말은 아래 지금 날짜를 기준으로 계산).', '일정과 무관한 잡담, 고민 상담, 간단한 질문에도 비서로서 성의 있게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 비서 일로 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`].join('\n');
@@ -2714,15 +3097,15 @@ function App() {
     if (NATIVE) {
       /* 폰 내장 AI 는 도구 호출 대신 약속한 형식의 줄([일정추가]·[일정완료])로 일정을 처리한다 */
       const sys = rules.replace(/일정을 추가·확인·완료해 달라는 말에는[^\n]*/, "일정을 추가해 달라고 하면 답변 마지막 줄에 정확히 '[일정추가] 제목|HH:MM|YYYY-MM-DD' 한 줄을 덧붙인다(오늘이면 날짜는 today, 내일이면 tomorrow 라고 써도 된다). 일정을 끝냈다고 하면 마지막 줄에 '[일정완료] 제목' 한 줄을 덧붙인다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.");
-      const talk = hist.slice(-9, -1).map(m => (m.role === 'user' ? '사용자: ' : '비서: ') + m.content).join('\n');
-      const id = 'q' + Date.now();
-      const res = await new Promise(resolve => {
+      const talk = hist.slice(-7, -1).map(m => (m.role === 'user' ? '사용자: ' : '비서: ') + m.content).join('\n');
+      const askNative = (system, prompt) => new Promise(resolve => {
+        const id = 'q' + Date.now() + Math.floor(Math.random() * 1000);
         aiReq.current = {
           id,
           resolve
         };
         try {
-          NATIVE.aiAsk(id, sys, (talk ? '[이전 대화]\n' + talk + '\n\n' : '') + '사용자: ' + text);
+          NATIVE.aiAsk(id, system, prompt);
         } catch (e) {
           resolve({
             ok: false,
@@ -2730,6 +3113,49 @@ function App() {
           });
         }
       });
+      /* 정보 찾기: 폰 AI 는 인터넷을 못 쓰므로, 앱이 날씨·뉴스·백과 자료를 받아 와 답의 근거로 건넨다 */
+      const gather = async (kind, q) => {
+        setDraft('찾아보는 중…');
+        if (kind === 'weather') {
+          let region = d.region;
+          if (q) {
+            const r = await geocode(q);
+            if (r) region = r;
+          }
+          const w = await fetchWeather(region);
+          return w ? weatherText(w, dateKey(new Date())) : '';
+        }
+        if (kind === 'news') return await newsSearch(q);
+        const both = await Promise.all([wikiSearch(q), newsSearch(q)]);
+        return [both[0] && '[백과]\n' + both[0], both[1] && '[최근 뉴스 제목]\n' + both[1]].filter(Boolean).join('\n');
+      };
+      const cleanQ = x => x.replace(/(좀|한번|제발|혹시)\s*/g, '').replace(/(에 대해서?|에 관해서?|이 뭐야|가 뭐야|뭐야|뭔지|누구야|어디야|언제야)/g, ' ').replace(/(찾아|검색해|검색|알아봐|알아 봐|알려|조사해|확인해)\s*(줘|주세요|줄래|봐|봐줘|봐 줘)?[.!?~]*\s*$/g, '').replace(/[?!.~]+$/g, '').replace(/\s+/g, ' ').trim();
+      let facts = '';
+      if (/날씨|기온|우산|비\s?(가|는|도)?\s?(와|오|올|내)|눈\s?(이|은|도)?\s?(와|오|올|내)|더워|추워|덥|춥/.test(text)) {
+        const pm = /([가-힣A-Za-z]{2,10})\s*(?:의|은|는|에|쪽)?\s*날씨/.exec(text);
+        facts = await gather('weather', pm && !/^(오늘|내일|모레|이번|주말|지금|현재|요즘|이번주|다음주|오늘의|내일의)$/.test(pm[1]) ? pm[1] : '');
+      } else if (/뉴스|소식|속보|기사/.test(text)) facts = await gather('news', cleanQ(text.replace(/뉴스|소식|속보|기사/g, ' ')) || '오늘 주요');else if (/찾아|검색|알아봐|알아 봐|조사|뭐야|누구야|알려/.test(text) && !/일정|스케줄|할 일|약속|알림/.test(text)) {
+        const q = cleanQ(text);
+        if (q.length >= 2) facts = await gather('search', q);
+      }
+      const sysTools = sys + "\n정보 찾기: 날씨·뉴스·사실 정보는 아래 '[찾아본 자료]'가 있으면 그 자료만 근거로 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.";
+      const promptOf = f => (talk ? '[이전 대화]\n' + talk + '\n\n' : '') + (f ? '[찾아본 자료]\n' + f.slice(0, 1100) + '\n\n' : '') + '사용자: ' + text;
+      setDraft('');
+      let res = await askNative(sysTools, promptOf(facts));
+      const want = res.ok && !facts ? /^\s*\[(검색|뉴스|날씨)\]\s*(.*)$/m.exec(res.text) : null;
+      if (want) {
+        // AI 가 찾아봐야 한다고 판단 → 찾아서 한 번 더 묻는다
+        facts = await gather(want[1] === '날씨' ? 'weather' : want[1] === '뉴스' ? 'news' : 'search', cleanQ(want[2]) || cleanQ(text));
+        setDraft('');
+        res = facts ? await askNative(sysTools, promptOf(facts)) : {
+          ok: true,
+          text: '[worried] 찾아봤는데 자료를 가져오지 못했어요. 인터넷 연결을 확인해 주세요.'
+        };
+      }
+      if (res.ok) res = {
+        ok: true,
+        text: res.text.split('\n').filter(ln => !/^\s*\[(검색|뉴스|날씨)\]/.test(ln)).join('\n').trim() || '[worried] 그 내용은 찾지 못했어요.'
+      };
       if (!res.ok) answer = '[worried] ' + res.text;else {
         const notes = [];
         answer = res.text.split('\n').filter(ln => {
@@ -2935,6 +3361,7 @@ function App() {
     now: now,
     speech: speech,
     reaction: reaction,
+    weather: weather,
     onPoke: onPoke,
     onPat: onPat,
     onOpenSchedule: () => {
@@ -3000,6 +3427,8 @@ function App() {
     onReset: reset,
     lock: lock,
     aiNative: aiNative,
+    weather: weather,
+    onRegion: setRegion,
     onToggleLock: () => {
       try {
         NATIVE.setLockScreen(!lock.enabled);

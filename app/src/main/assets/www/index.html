@@ -28,7 +28,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 .scene_glow { position: absolute; left: 50%; top: 46%; width: 320px; height: 320px; margin: -160px 0 0 -160px; border-radius: 50%; pointer-events: none; }
 .scene_floor { position: absolute; left: -20%; right: -20%; bottom: -30%; height: 50%; border-radius: 50%; transition: background .6s ease; }
 .scene_bg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.scene_hint { position: relative; background: rgba(255,255,255,.82); color: #6b5560; border-radius: 99px; }
+.scene_hint { position: relative; z-index: 2; background: rgba(255,255,255,.82); color: #6b5560; border-radius: 99px; }
 .bg_thumb { position: relative; overflow: hidden; aspect-ratio: 4 / 5; border-radius: 16px; border: 3px solid var(--line); background: var(--page); display: block; }
 .bg_thumb_add { border-style: dashed; }
 .bg_thumb_del { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; border-radius: 50%; background: rgba(40,30,36,.7); color: #fff; }
@@ -49,9 +49,9 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 .girl_anim_startle { animation: girl_startle_kf .5s cubic-bezier(.2,1.5,.4,1) 1, girl_tremble_kf .16s linear .5s 8; }
 .girl_anim_nod { animation: girl_nod_kf 3.4s ease-in-out infinite; }
 .girl_anim_tilt { animation: girl_tilt_kf .7s ease-in-out infinite alternate; }
-.mood_fx { position: absolute; display: block; line-height: 1; font-family: var(--font_display); white-space: nowrap; pointer-events: none; animation: mood_fx_kf 1.6s ease-in-out infinite; filter: drop-shadow(0 2px 2px rgba(60,40,50,.25)); }
+.mood_fx { position: absolute; z-index: 0; display: block; line-height: 1; font-family: var(--font_display); white-space: nowrap; pointer-events: none; animation: mood_fx_kf 1.6s ease-in-out infinite; filter: drop-shadow(0 2px 2px rgba(60,40,50,.25)); }
 .mood_fx_still { animation: mood_fx_still_kf 1.6s ease-in-out infinite; filter: none; }
-.girl_holder { position: relative; }
+.girl_holder { position: relative; z-index: 1; }
 .girl_anim_droop { animation: girl_droop_kf 2s ease-in-out infinite; }
 .image_empty { border: 2.5px dashed var(--line); border-radius: 20px; background: var(--page); }
 .image_slot { width: 100%; aspect-ratio: 3 / 4; border: 2.5px dashed var(--line); border-radius: 16px; background: var(--page); }

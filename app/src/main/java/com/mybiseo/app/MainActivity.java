@@ -270,6 +270,41 @@ public class MainActivity extends Activity {
             AlarmScheduler.sync(app, json);
         }
 
+        // ---------- 바깥 정보 가져오기 (날씨·백과·뉴스) ----------
+        /** 허용한 주소(https)만 대신 받아 와서 window.__biseoHttp(reqId, 성공여부, 내용) 으로 돌려준다 */
+        @JavascriptInterface
+        public void httpGet(final String reqId, final String url) {
+            new Thread(() -> {
+                String body = null;
+                java.net.HttpURLConnection conn = null;
+                try {
+                    java.net.URL u = new java.net.URL(url);
+                    String host = u.getHost();
+                    boolean allowed = "https".equals(u.getProtocol()) && ("api.open-meteo.com".equals(host) || "geocoding-api.open-meteo.com".equals(host) || "ko.wikipedia.org".equals(host) || "news.google.com".equals(host));
+                    if (allowed) {
+                        conn = (java.net.HttpURLConnection) u.openConnection();
+                        conn.setConnectTimeout(8000);
+                        conn.setReadTimeout(8000);
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setRequestProperty("User-Agent", "MyBiseo/0.4 (Android app)");
+                        if (conn.getResponseCode() == 200) {
+                            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                            try (java.io.InputStream in = conn.getInputStream()) {
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0 && out.size() < 600000) out.write(buf, 0, n);
+                            }
+                            body = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                activity.callJs("window.__biseoHttp && window.__biseoHttp(" + JSONObject.quote(reqId) + "," + (body != null) + "," + JSONObject.quote(body == null ? "" : body) + ")");
+            }).start();
+        }
+
         // ---------- 폰 내장 AI ----------
         @JavascriptInterface
         public String aiStatus() {
