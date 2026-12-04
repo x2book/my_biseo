@@ -280,13 +280,16 @@ public class MainActivity extends Activity {
                 try {
                     java.net.URL u = new java.net.URL(url);
                     String host = u.getHost();
-                    boolean allowed = "https".equals(u.getProtocol()) && ("api.open-meteo.com".equals(host) || "geocoding-api.open-meteo.com".equals(host) || "ko.wikipedia.org".equals(host) || "news.google.com".equals(host));
+                    boolean allowed = "https".equals(u.getProtocol()) && ("api.open-meteo.com".equals(host) || "geocoding-api.open-meteo.com".equals(host) || "ko.wikipedia.org".equals(host) || "news.google.com".equals(host) || "html.duckduckgo.com".equals(host) || "www.bing.com".equals(host));
+                    boolean searchSite = "html.duckduckgo.com".equals(host) || "www.bing.com".equals(host);
                     if (allowed) {
                         conn = (java.net.HttpURLConnection) u.openConnection();
                         conn.setConnectTimeout(8000);
                         conn.setReadTimeout(8000);
                         conn.setInstanceFollowRedirects(true);
-                        conn.setRequestProperty("User-Agent", "MyBiseo/0.4 (Android app)");
+                        // 검색 사이트는 브라우저가 아니면 결과 대신 빈 화면을 주므로 브라우저 표시를 쓴다
+                        conn.setRequestProperty("User-Agent", searchSite ? "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36" : "MyBiseo/0.5 (Android app)");
+                        conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.6");
                         if (conn.getResponseCode() == 200) {
                             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                             try (java.io.InputStream in = conn.getInputStream()) {
@@ -303,6 +306,18 @@ public class MainActivity extends Activity {
                 }
                 activity.callJs("window.__biseoHttp && window.__biseoHttp(" + JSONObject.quote(reqId) + "," + (body != null) + "," + JSONObject.quote(body == null ? "" : body) + ")");
             }).start();
+        }
+
+        /** 찾은 글을 폰의 브라우저로 연다 (http·https 만) */
+        @JavascriptInterface
+        public void openUrl(final String url) {
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+            activity.runOnUiThread(() -> {
+                try {
+                    activity.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+                } catch (Exception ignored) {
+                }
+            });
         }
 
         // ---------- 폰 내장 AI ----------

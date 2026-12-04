@@ -45,7 +45,10 @@ const {
   CloudRain,
   CloudSnow,
   CloudLightning,
-  MapPin
+  MapPin,
+  ChevronDown,
+  Search,
+  ExternalLink
 } = LucideReact;
 const STORAGE_KEY = 'my_biseo_v1';
 const IMAGE_KEY = 'my_biseo_img_';
@@ -583,11 +586,12 @@ async function geocode(name) {
     lon: r.longitude
   } : null;
 }
-/* 7일 예보 (Open-Meteo, 무료·키 없음) */
+/* 7일 예보 + 시간별 예보 (Open-Meteo, 무료·키 없음) */
 async function fetchWeather(region) {
-  const j = await netJson(`https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`);
+  const j = await netJson(`https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`);
   if (!j || !j.daily || !Array.isArray(j.daily.time)) return null;
-  const dl = j.daily;
+  const dl = j.daily,
+    hr = j.hourly && Array.isArray(j.hourly.time) ? j.hourly : null;
   return {
     name: region.name,
     at: Date.now(),
@@ -601,32 +605,148 @@ async function fetchWeather(region) {
       max: Math.round(dl.temperature_2m_max[i]),
       min: Math.round(dl.temperature_2m_min[i]),
       pop: dl.precipitation_probability_max && dl.precipitation_probability_max[i] != null ? dl.precipitation_probability_max[i] : null
-    }))
+    })),
+    hours: hr ? hr.time.map((t, i) => ({
+      date: String(t).slice(0, 10),
+      hour: Number(String(t).slice(11, 13)),
+      temp: Math.round(hr.temperature_2m[i]),
+      code: hr.weather_code[i],
+      pop: hr.precipitation_probability && hr.precipitation_probability[i] != null ? hr.precipitation_probability[i] : null
+    })) : []
   };
 }
-const weatherText = (w, today) => `${w.name} 날씨: ` + (w.now ? `지금 ${w.now.temp}도 ${wmoOf(w.now.code).label}. ` : '') + w.days.map(x => `${dayLabel(x.date, today)} ${wmoOf(x.code).label}, 최저 ${x.min}도 최고 ${x.max}도` + (x.pop != null ? `, 강수확률 ${x.pop}%` : '')).join(' / ');
+/* 어느 하루의 시간별 예보. 오늘이면 지금 시각부터 */
+const hoursOf = (w, date, today) => (w.hours || []).filter(h => h.date === date && (date !== today || h.hour >= new Date().getHours()));
+/* AI 에게 건넬 날씨 글: 7일 요약 + 고른 날의 3시간 간격 예보 */
+const weatherText = (w, today, date) => {
+  const pick = date || today,
+    hs = hoursOf(w, pick, today).filter((h, i) => i % 3 === 0);
+  return `${w.name} 날씨: ` + (w.now ? `지금 ${w.now.temp}도 ${wmoOf(w.now.code).label}. ` : '') + w.days.map(x => `${dayLabel(x.date, today)} ${wmoOf(x.code).label}, 최저 ${x.min}도 최고 ${x.max}도` + (x.pop != null ? `, 강수확률 ${x.pop}%` : '')).join(' / ') + (hs.length ? `\n${dayLabel(pick, today)} 시간별: ` + hs.map(h => `${h.hour}시 ${h.temp}도 ${wmoOf(h.code).label}` + (h.pop != null ? ` 비${h.pop}%` : '')).join(', ') : '');
+};
 /* 한국어 위키백과에서 관련 문서의 첫머리를 가져옴 */
 async function wikiSearch(q) {
   const j = await netJson(`https://ko.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=2&prop=extracts&exintro=1&explaintext=1&exchars=420&exlimit=2&format=json&origin=*`);
   const pages = j && j.query && j.query.pages ? Object.keys(j.query.pages).map(k => j.query.pages[k]) : [];
-  return pages.sort((a, b) => (a.index || 0) - (b.index || 0)).map(p => `${p.title}: ${(p.extract || '').replace(/\s+/g, ' ').trim()}`).filter(x => x.length > 12).join('\n');
+  return pages.sort((a, b) => (a.index || 0) - (b.index || 0)).map(p => ({
+    title: p.title,
+    snippet: (p.extract || '').replace(/\s+/g, ' ').trim(),
+    url: 'https://ko.wikipedia.org/wiki/' + encodeURIComponent(String(p.title).replace(/ /g, '_')),
+    source: '위키백과'
+  })).filter(x => x.snippet.length > 8);
 }
-/* 구글 뉴스 검색 피드에서 최근 기사 제목 5개 */
+/* 구글 뉴스 검색 피드에서 최근 기사 5개 (제목·링크·날짜·언론사) */
 async function newsSearch(q) {
   const t = await netGet(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=ko&gl=KR&ceid=KR:ko`);
-  if (!t) return '';
+  if (!t) return [];
   try {
-    const doc = new DOMParser().parseFromString(t, 'text/xml');
+    const doc = new DOMParser().parseFromString(t, 'text/xml'),
+      txt = (it, tag) => {
+        const el = it.querySelector(tag);
+        return el ? (el.textContent || '').trim() : '';
+      };
     return Array.prototype.slice.call(doc.querySelectorAll('item'), 0, 5).map(it => {
-      const ti = it.querySelector('title'),
-        pd = it.querySelector('pubDate'),
-        dt = pd ? new Date(pd.textContent) : null;
-      return '- ' + (ti ? ti.textContent : '') + (dt && !isNaN(dt.getTime()) ? ` (${dt.getMonth() + 1}/${dt.getDate()})` : '');
-    }).join('\n');
+      const dt = new Date(txt(it, 'pubDate')),
+        src = txt(it, 'source');
+      let title = txt(it, 'title');
+      if (src && title.slice(-src.length - 3) === ' - ' + src) title = title.slice(0, -src.length - 3);
+      return {
+        title,
+        url: txt(it, 'link'),
+        source: src || '구글 뉴스',
+        snippet: isNaN(dt.getTime()) ? '' : `${dt.getMonth() + 1}월 ${dt.getDate()}일`
+      };
+    }).filter(x => x.title);
+  } catch (e) {
+    return [];
+  }
+}
+const hostOf = u => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '');
   } catch (e) {
     return '';
   }
+};
+const tidy = x => String(x || '').replace(/\s+/g, ' ').trim();
+/* 검색 결과 페이지(HTML)에서 제목·주소·요약을 뽑는다 */
+function parseDdg(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'),
+    out = [];
+  Array.prototype.forEach.call(doc.querySelectorAll('.result, .web-result'), r => {
+    const a = r.querySelector('a.result__a'),
+      sn = r.querySelector('.result__snippet');
+    if (!a) return;
+    let href = a.getAttribute('href') || '';
+    if (/duckduckgo\.com\/y\.js/.test(href)) return; // 광고
+    const m = /[?&]uddg=([^&]+)/.exec(href);
+    if (m) {
+      try {
+        href = decodeURIComponent(m[1]);
+      } catch (e) {
+        return;
+      }
+    }
+    if (href.indexOf('//') === 0) href = 'https:' + href;
+    if (/^https?:\/\//.test(href) && tidy(a.textContent)) out.push({
+      title: tidy(a.textContent),
+      url: href,
+      snippet: tidy(sn && sn.textContent),
+      source: hostOf(href)
+    });
+  });
+  return out;
 }
+function parseBing(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html'),
+    out = [];
+  Array.prototype.forEach.call(doc.querySelectorAll('li.b_algo'), r => {
+    const a = r.querySelector('h2 a'),
+      sn = r.querySelector('.b_caption p, p');
+    if (!a) return;
+    let href = a.getAttribute('href') || '';
+    const m = /[?&]u=a1([^&]+)/.exec(href);
+    if (m) {
+      try {
+        href = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+      } catch (e) {/* 원래 주소 유지 */}
+    }
+    if (/^https?:\/\//.test(href) && tidy(a.textContent)) out.push({
+      title: tidy(a.textContent),
+      url: href,
+      snippet: tidy(sn && sn.textContent),
+      source: hostOf(href)
+    });
+  });
+  return out;
+}
+/* 웹 전체 검색: 덕덕고 → 안 되면 빙. 결과 상위 6개 */
+async function webSearch(q) {
+  let out = [];
+  try {
+    const t = await netGet('https://html.duckduckgo.com/html/?kl=kr-kr&q=' + encodeURIComponent(q));
+    if (t) out = parseDdg(t);
+  } catch (e) {
+    out = [];
+  }
+  if (!out.length) {
+    try {
+      const t = await netGet('https://www.bing.com/search?setlang=ko&cc=KR&q=' + encodeURIComponent(q));
+      if (t) out = parseBing(t);
+    } catch (e) {
+      out = [];
+    }
+  }
+  const seen = {};
+  return out.filter(x => seen[x.url] ? false : seen[x.url] = true).slice(0, 6);
+}
+const itemsText = items => items.map(x => `- ${x.title}${x.snippet ? ': ' + x.snippet.slice(0, 170) : ''} (${x.source})`).join('\n');
+/* 바깥 브라우저로 주소 열기 */
+const openLink = url => {
+  if (!/^https?:\/\//.test(url)) return;
+  try {
+    if (NATIVE && NATIVE.openUrl) NATIVE.openUrl(url);else window.open(url, '_blank', 'noopener');
+  } catch (e) {/* 무시 */}
+};
 
 /* 가장자리에서 이어진 배경색을 지워 캐릭터만 남김 (단색·단순 배경용). px: RGBA 배열, tol: 색 허용치 */
 function removeBackground(px, w, h, tol) {
@@ -1136,19 +1256,62 @@ const WEATHER_ICON = {
   snow: CloudSnow,
   storm: CloudLightning
 };
-/* 홈 화면 날씨: 지금 기온 + 오늘 최고·최저·강수확률 + 내일 */
+/* 시간별 예보 한 줄 (옆으로 밀어서 봄) */
+function HourStrip({
+  hours
+}) {
+  if (!hours || !hours.length) return /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub py-1"
+  }, "이 날의 시간별 예보가 없어요.");
+  return /*#__PURE__*/React.createElement("div", {
+    className: "hour_strip thin_scroll",
+    role: "list",
+    "aria-label": "시간별 날씨"
+  }, hours.map(h => {
+    const Icon = WEATHER_ICON[wmoOf(h.code).icon] || Cloud;
+    return /*#__PURE__*/React.createElement("div", {
+      key: h.date + h.hour,
+      role: "listitem",
+      className: "hour_cell",
+      "aria-label": `${h.hour}시 ${h.temp}도 ${wmoOf(h.code).label}`
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "text-[11.5px] tx_sub num_tab"
+    }, h.hour, "시"), /*#__PURE__*/React.createElement(Icon, {
+      size: 18,
+      style: {
+        color: '#3f8fe0'
+      }
+    }), /*#__PURE__*/React.createElement("span", {
+      className: "text-[14px] tx_ink num_tab"
+    }, h.temp, "°"), /*#__PURE__*/React.createElement("span", {
+      className: "text-[10.5px] num_tab",
+      style: {
+        color: h.pop >= 50 ? '#3f8fe0' : 'var(--sub)'
+      }
+    }, h.pop != null ? h.pop + '%' : '-'));
+  }));
+}
+/* 홈 화면 날씨: 지금 기온 + 오늘 최고·최저·강수확률 + 내일. 누르면 날짜별 시간별 예보가 펼쳐짐 */
 function WeatherCard({
   weather,
   today
 }) {
+  const [open, setOpen] = useState(false);
+  const [pick, setPick] = useState(today);
   const t0 = weather.days.find(x => x.date === today) || weather.days[0],
     t1 = weather.days.find(x => x.date === addDays(today, 1));
   const cur = wmoOf(weather.now ? weather.now.code : t0.code),
     Icon = WEATHER_ICON[cur.icon] || Cloud,
     NextIcon = t1 ? WEATHER_ICON[wmoOf(t1.code).icon] || Cloud : null;
+  const sel = weather.days.find(x => x.date === pick) || t0;
   return /*#__PURE__*/React.createElement("div", {
-    className: "soft_card px-3.5 py-2.5 flex items-center gap-3",
+    className: "soft_card",
     "aria-label": `${weather.name} 날씨`
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    "aria-expanded": open,
+    className: "w-full px-3.5 py-2.5 flex items-center gap-3 text-left"
   }, /*#__PURE__*/React.createElement("span", {
     className: "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
     style: {
@@ -1157,27 +1320,95 @@ function WeatherCard({
     }
   }, /*#__PURE__*/React.createElement(Icon, {
     size: 22
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "flex-1 min-w-0"
-  }, /*#__PURE__*/React.createElement("p", {
-    className: "text-[15px] tx_ink leading-tight num_tab"
+  })), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 min-w-0 block"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[15px] tx_ink leading-tight num_tab"
   }, /*#__PURE__*/React.createElement("span", {
     className: "font_display text-[19px]"
   }, weather.now ? weather.now.temp : t0.max, "°"), " ", cur.label, " ", /*#__PURE__*/React.createElement("span", {
     className: "tx_sub text-[12.5px]"
-  }, "· ", weather.name)), /*#__PURE__*/React.createElement("p", {
-    className: "text-[12px] tx_sub leading-tight mt-0.5 num_tab"
-  }, "최고 ", t0.max, "° · 최저 ", t0.min, "°", t0.pop != null ? ` · 비 올 확률 ${t0.pop}%` : '')), t1 && /*#__PURE__*/React.createElement("div", {
-    className: "shrink-0 text-right"
-  }, /*#__PURE__*/React.createElement("p", {
-    className: "text-[11.5px] tx_sub leading-tight"
-  }, "내일"), /*#__PURE__*/React.createElement("p", {
+  }, "· ", weather.name)), /*#__PURE__*/React.createElement("span", {
+    className: "block text-[12px] tx_sub leading-tight mt-0.5 num_tab"
+  }, "최고 ", t0.max, "° · 최저 ", t0.min, "°", t0.pop != null ? ` · 비 올 확률 ${t0.pop}%` : '')), t1 && /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0 text-right block"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11.5px] tx_sub leading-tight"
+  }, "내일"), /*#__PURE__*/React.createElement("span", {
     className: "text-[13px] tx_ink leading-tight num_tab flex items-center gap-1 justify-end"
   }, /*#__PURE__*/React.createElement(NextIcon, {
     size: 15
-  }), t1.max, "° / ", t1.min, "°"), t1.pop != null && /*#__PURE__*/React.createElement("p", {
-    className: "text-[11px] tx_sub leading-tight num_tab"
-  }, "비 ", t1.pop, "%")));
+  }), t1.max, "° / ", t1.min, "°")), /*#__PURE__*/React.createElement(ChevronDown, {
+    size: 17,
+    className: "tx_sub shrink-0",
+    style: {
+      transform: open ? 'rotate(180deg)' : 'none'
+    }
+  })), open && /*#__PURE__*/React.createElement("div", {
+    className: "px-3 pb-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1.5 overflow-x-auto thin_scroll pb-0.5"
+  }, weather.days.map(x => /*#__PURE__*/React.createElement("button", {
+    key: x.date,
+    type: "button",
+    onClick: () => setPick(x.date),
+    className: 'day_chip shrink-0 px-2.5 py-1 text-[12.5px] ' + (x.date === sel.date ? 'day_chip_on' : '')
+  }, dayLabel(x.date, today)))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub num_tab"
+  }, dayLabel(sel.date, today), " · ", wmoOf(sel.code).label, " · 최고 ", sel.max, "° 최저 ", sel.min, "°", sel.pop != null ? ` · 비 ${sel.pop}%` : ''), /*#__PURE__*/React.createElement(HourStrip, {
+    hours: hoursOf(weather, sel.date, today)
+  })));
+}
+/* 대화창에 붙는 자료 카드: 시간별 날씨 또는 찾은 글 목록 */
+function ChatCard({
+  card
+}) {
+  const today = dateKey(new Date());
+  if (card.kind === 'weather') return /*#__PURE__*/React.createElement("div", {
+    className: "chat_card self-start"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_ink mb-1.5 num_tab"
+  }, card.name, " · ", dayLabel(card.date, today), card.day ? ` · ${wmoOf(card.day.code).label} · 최고 ${card.day.max}° 최저 ${card.day.min}°` : ''), /*#__PURE__*/React.createElement(HourStrip, {
+    hours: card.hours
+  }), /*#__PURE__*/React.createElement("p", {
+    className: "text-[10.5px] tx_sub mt-1"
+  }, "아래 숫자는 비 올 확률 · 자료: Open-Meteo"));
+  const items = card.items || [],
+    q = encodeURIComponent(card.q || '');
+  return /*#__PURE__*/React.createElement("div", {
+    className: "chat_card self-start"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub mb-1 flex items-center gap-1"
+  }, /*#__PURE__*/React.createElement(Search, {
+    size: 13
+  }), card.label, " · ", card.q), items.length === 0 && /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_sub py-1"
+  }, "가져온 결과가 없어요. 아래 버튼으로 열어 보세요."), items.map((x, i) => /*#__PURE__*/React.createElement("button", {
+    key: i,
+    type: "button",
+    onClick: () => openLink(x.url),
+    className: "link_row"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[13.5px] tx_ink leading-snug"
+  }, x.title), x.snippet && /*#__PURE__*/React.createElement("span", {
+    className: "link_snip block text-[12px] tx_sub leading-snug mt-0.5"
+  }, x.snippet), /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11px] tx_accent mt-0.5"
+  }, x.source))), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1.5 mt-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => openLink('https://www.google.com/search?q=' + q),
+    className: "sub_btn flex-1 px-2 py-1.5 text-[12.5px] rounded-full flex items-center justify-center gap-1"
+  }, /*#__PURE__*/React.createElement(ExternalLink, {
+    size: 13
+  }), "구글에서 보기"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => openLink('https://search.naver.com/search.naver?query=' + q),
+    className: "sub_btn flex-1 px-2 py-1.5 text-[12.5px] rounded-full flex items-center justify-center gap-1"
+  }, /*#__PURE__*/React.createElement(ExternalLink, {
+    size: 13
+  }), "네이버에서 보기")));
 }
 function HomeView({
   data,
@@ -2381,7 +2612,7 @@ function ChatView({
     setText('');
     onSend(t);
   };
-  const tips = ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
+  const tips = NATIVE ? ['오늘 일정 알려줘', '내일 날씨 시간별로 알려줘', '오늘 주요 뉴스 찾아줘'] : ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
   return /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col gap-2.5 h-full min-h-0"
   }, /*#__PURE__*/React.createElement("section", {
@@ -2427,10 +2658,13 @@ function ChatView({
     onClick: () => onSend(t),
     disabled: busy,
     className: "sub_btn px-3 py-1.5 text-[13px] rounded-full"
-  }, t)))), data.chat.map((m, i) => /*#__PURE__*/React.createElement("p", {
-    key: i,
+  }, t)))), data.chat.map((m, i) => /*#__PURE__*/React.createElement(React.Fragment, {
+    key: i
+  }, /*#__PURE__*/React.createElement("p", {
     className: 'chat_bubble px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap ' + (m.role === 'user' ? 'chat_bubble_me self-end' : 'chat_bubble_ai self-start')
-  }, m.content)), busy && /*#__PURE__*/React.createElement("p", {
+  }, m.content), m.card && /*#__PURE__*/React.createElement(ChatCard, {
+    card: m.card
+  }))), busy && /*#__PURE__*/React.createElement("p", {
     className: "chat_bubble chat_bubble_ai self-start px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap"
   }, draft || '생각하는 중…'), /*#__PURE__*/React.createElement("span", {
     ref: endRef
@@ -2507,6 +2741,7 @@ function App() {
     id: null,
     resolve: null
   });
+  const pendingCard = useRef(null);
   const [lock, setLock] = useState({
     enabled: false,
     overlay: false,
@@ -3114,6 +3349,8 @@ function App() {
         }
       });
       /* 정보 찾기: 폰 AI 는 인터넷을 못 쓰므로, 앱이 날씨·뉴스·백과 자료를 받아 와 답의 근거로 건넨다 */
+      let card = null; // 찾아본 자료를 대화창에 그대로 보여 주는 카드
+      const dayOff = /글피/.test(text) ? 3 : /모레/.test(text) ? 2 : /내일/.test(text) ? 1 : 0;
       const gather = async (kind, q) => {
         setDraft('찾아보는 중…');
         if (kind === 'weather') {
@@ -3123,39 +3360,76 @@ function App() {
             if (r) region = r;
           }
           const w = await fetchWeather(region);
-          return w ? weatherText(w, dateKey(new Date())) : '';
+          if (!w) return '';
+          const today = dateKey(new Date()),
+            date = addDays(today, dayOff);
+          card = {
+            kind: 'weather',
+            name: w.name,
+            date,
+            day: w.days.find(x => x.date === date) || null,
+            hours: hoursOf(w, date, today)
+          };
+          return weatherText(w, today, date);
         }
-        if (kind === 'news') return await newsSearch(q);
-        const both = await Promise.all([wikiSearch(q), newsSearch(q)]);
-        return [both[0] && '[백과]\n' + both[0], both[1] && '[최근 뉴스 제목]\n' + both[1]].filter(Boolean).join('\n');
+        if (kind === 'news') {
+          const items = await newsSearch(q);
+          if (items.length) card = {
+            kind: 'links',
+            q,
+            label: '뉴스',
+            items
+          };
+          return items.map(x => `- ${x.title} (${x.source}${x.snippet ? ', ' + x.snippet : ''})`).join('\n');
+        }
+        let items = await webSearch(q),
+          label = '웹 검색';
+        if (!items.length) {
+          const both = await Promise.all([wikiSearch(q), newsSearch(q)]);
+          items = both[0].concat(both[1]);
+          label = '백과·뉴스';
+        }
+        card = {
+          kind: 'links',
+          q,
+          label,
+          items
+        }; // 결과가 없어도 구글·네이버로 여는 버튼은 보여 준다
+        return items.length ? itemsText(items) : '';
       };
-      const cleanQ = x => x.replace(/(좀|한번|제발|혹시)\s*/g, '').replace(/(에 대해서?|에 관해서?|이 뭐야|가 뭐야|뭐야|뭔지|누구야|어디야|언제야)/g, ' ').replace(/(찾아|검색해|검색|알아봐|알아 봐|알려|조사해|확인해)\s*(줘|주세요|줄래|봐|봐줘|봐 줘)?[.!?~]*\s*$/g, '').replace(/[?!.~]+$/g, '').replace(/\s+/g, ' ').trim();
+      const cleanQ = x => x.replace(/(좀|한번|제발|혹시)\s*/g, '').replace(/(에 대해서?|에 관해서?|이 뭐야|가 뭐야|뭐야|뭔지|누구야|어디야|언제야)/g, ' ').replace(/(찾아|검색해|검색|알아봐|알아 봐|알려|조사해|확인해|추천해|보여)\s*(줘|주세요|줄래|봐|봐줘|봐 줘)?[.!?~]*\s*$/g, '').replace(/[?!.~]+$/g, '').replace(/\s+/g, ' ').trim();
       let facts = '';
       if (/날씨|기온|우산|비\s?(가|는|도)?\s?(와|오|올|내)|눈\s?(이|은|도)?\s?(와|오|올|내)|더워|추워|덥|춥/.test(text)) {
         const pm = /([가-힣A-Za-z]{2,10})\s*(?:의|은|는|에|쪽)?\s*날씨/.exec(text);
-        facts = await gather('weather', pm && !/^(오늘|내일|모레|이번|주말|지금|현재|요즘|이번주|다음주|오늘의|내일의)$/.test(pm[1]) ? pm[1] : '');
-      } else if (/뉴스|소식|속보|기사/.test(text)) facts = await gather('news', cleanQ(text.replace(/뉴스|소식|속보|기사/g, ' ')) || '오늘 주요');else if (/찾아|검색|알아봐|알아 봐|조사|뭐야|누구야|알려/.test(text) && !/일정|스케줄|할 일|약속|알림/.test(text)) {
+        facts = await gather('weather', pm && !/^(오늘|내일|모레|글피|이번|주말|지금|현재|요즘|이번주|다음주|오늘의|내일의|시간별|시간대별)$/.test(pm[1]) ? pm[1] : '');
+      } else if (/뉴스|소식|속보|기사/.test(text)) facts = await gather('news', cleanQ(text.replace(/뉴스|소식|속보|기사/g, ' ')) || '오늘 주요');else if (/찾아|검색|알아봐|알아 봐|조사|뭐야|누구야|알려|추천|맛집|가격|얼마|어디|언제|영업|방법|어떻게|후기|순위|주가|환율|결과|스코어/.test(text) && !/일정|스케줄|할 일|약속|알림|기분|힘들|지치/.test(text)) {
         const q = cleanQ(text);
         if (q.length >= 2) facts = await gather('search', q);
       }
-      const sysTools = sys + "\n정보 찾기: 날씨·뉴스·사실 정보는 아래 '[찾아본 자료]'가 있으면 그 자료만 근거로 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.";
-      const promptOf = f => (talk ? '[이전 대화]\n' + talk + '\n\n' : '') + (f ? '[찾아본 자료]\n' + f.slice(0, 1100) + '\n\n' : '') + '사용자: ' + text;
+      const sysTools = sys + "\n정보 찾기: 날씨·뉴스·사실 정보는 아래 '[찾아본 자료]'가 있으면 그 자료만 근거로 핵심을 정리해 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료 목록은 화면에 따로 보여 주니 주소는 말하지 않는다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.";
+      const promptOf = f => (talk ? '[이전 대화]\n' + talk + '\n\n' : '') + (f ? '[찾아본 자료]\n' + f.slice(0, 1400) + '\n\n' : '') + '사용자: ' + text;
       setDraft('');
+      const noFacts = () => ({
+        ok: true,
+        text: card ? '[worried] 요약할 자료는 가져오지 못했어요. 아래 버튼으로 바로 찾아보실 수 있어요.' : '[worried] 찾아봤는데 자료를 가져오지 못했어요. 인터넷 연결을 확인해 주세요.'
+      });
       let res = await askNative(sysTools, promptOf(facts));
       const want = res.ok && !facts ? /^\s*\[(검색|뉴스|날씨)\]\s*(.*)$/m.exec(res.text) : null;
       if (want) {
         // AI 가 찾아봐야 한다고 판단 → 찾아서 한 번 더 묻는다
         facts = await gather(want[1] === '날씨' ? 'weather' : want[1] === '뉴스' ? 'news' : 'search', cleanQ(want[2]) || cleanQ(text));
         setDraft('');
-        res = facts ? await askNative(sysTools, promptOf(facts)) : {
-          ok: true,
-          text: '[worried] 찾아봤는데 자료를 가져오지 못했어요. 인터넷 연결을 확인해 주세요.'
-        };
+        res = facts ? await askNative(sysTools, promptOf(facts)) : noFacts();
       }
       if (res.ok) res = {
         ok: true,
         text: res.text.split('\n').filter(ln => !/^\s*\[(검색|뉴스|날씨)\]/.test(ln)).join('\n').trim() || '[worried] 그 내용은 찾지 못했어요.'
       };
+      if (!res.ok && card) res = {
+        ok: true,
+        text: '[worried] 정리는 못 했지만 찾은 자료는 아래에 있어요.'
+      };
+      pendingCard.current = card;
       if (!res.ok) answer = '[worried] ' + res.text;else {
         const notes = [];
         answer = res.text.split('\n').filter(ln => {
@@ -3206,10 +3480,16 @@ function App() {
         } else if (e && e.code === 'rate_limited') answer = '[worried] 지금은 대화 요청이 많아요. 잠시 뒤에 다시 말을 걸어 주세요.';else answer = e && e.text || '[worried] 답을 가져오지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
       }
     }
-    const out = stripMood(answer);
+    const out = stripMood(answer),
+      cardNow = pendingCard.current;
+    pendingCard.current = null;
     update(prev => ({
       ...prev,
-      chat: [...(prev.chat || []), {
+      chat: [...(prev.chat || []), cardNow ? {
+        role: 'assistant',
+        content: out.text || '…',
+        card: cardNow
+      } : {
         role: 'assistant',
         content: out.text || '…'
       }].slice(-30)
