@@ -1,11 +1,11 @@
+// 코틀린은 안드로이드 빌드 도구(AGP 9)에 내장된 것을 사용하므로 코틀린 플러그인을 따로 적용하지 않음
 plugins {
     id 'com.android.application'
-    id 'org.jetbrains.kotlin.android'
 }
 
 android {
     namespace 'com.mybiseo.app'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.mybiseo.app'
@@ -47,13 +47,11 @@ kotlin {
     }
 }
 
-// 라이브러리가 더 높은 compileSdk 를 요구해도 테스트 빌드는 계속 진행
-tasks.configureEach { if (name.endsWith('AarMetadata')) enabled = false }
-
 dependencies {
     // 폰 안에서 돌아가는 AI (LiteRT-LM)
-    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.1'
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.1'
+    implementation 'org.jetbrains.kotlin:kotlin-reflect:2.4.0'
     // 위 라이브러리가 내부에서 쓰는 것들 (함께 따라오지 않는 경우를 대비해 직접 넣음)
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
-    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.google.code.gson:gson:2.14.0'
 }

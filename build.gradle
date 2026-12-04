@@ -1,4 +1,5 @@
+// 구글의 공식 예제 앱(AI Edge Gallery)이 같은 AI 라이브러리로 빌드에 성공한 조합을 그대로 따름
 plugins {
-    id 'com.android.application' version '8.7.3' apply false
-    id 'org.jetbrains.kotlin.android' version '2.3.0' apply false
+    id 'com.android.application' version '9.0.1' apply false
+    id 'org.jetbrains.kotlin.android' version '2.2.21' apply false
 }
