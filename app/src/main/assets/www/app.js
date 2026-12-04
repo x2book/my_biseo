@@ -1,0 +1,2840 @@
+/* =========================================================================
+   마이 비서 — 캐릭터 비서 + 스케줄 알림 MVP
+   React (단일 파일) + Tailwind CSS + Lucide Icons / 데이터는 localStorage 자동 저장
+   ========================================================================= */
+const {
+  useState,
+  useEffect,
+  useRef,
+  useCallback
+} = React;
+const {
+  Home,
+  CalendarClock,
+  Settings,
+  Plus,
+  Check,
+  Trash2,
+  Bell,
+  BellOff,
+  BellRing,
+  Volume2,
+  VolumeX,
+  X,
+  RotateCcw,
+  Clock,
+  AlertTriangle,
+  PencilLine,
+  ChevronRight,
+  Users,
+  ImagePlus,
+  Sparkles,
+  Hand,
+  AlarmClock,
+  UserPlus,
+  MessageCircle,
+  Send,
+  Wand2,
+  Palette,
+  ChevronLeft
+} = LucideReact;
+const STORAGE_KEY = 'my_biseo_v1';
+const IMAGE_KEY = 'my_biseo_img_';
+const MIN = 60000;
+const SOON_MS = 5 * MIN; // 일정 5분 전 알림
+const MISS_MS = 10 * MIN; // 마지막 알림 뒤 10분이 지나도 완료하지 않으면 '놓침'
+const SNOOZE_MS = 5 * MIN; // '5분 뒤 다시'
+
+/* ---------- 성격 6종: 상황별 대사 ({u}=호칭, {t}=일정 제목, {h}=시각, {m}=남은 분) ---------- */
+const PERSONALITIES = [{
+  id: 'sweet',
+  label: '다정다감',
+  desc: '따뜻하게 챙겨 주는',
+  pokeMood: 'surprised',
+  patMood: 'shy',
+  lines: {
+    greet: ['{u}, 오늘도 잘 부탁드려요. 제가 곁에서 챙길게요.', '어서 오세요, {u}. 오늘 일정 같이 살펴볼까요?', '무리하지 않으셔도 돼요. 하나씩 같이 해요.'],
+    poke: ['앗, 깜짝이야! 부르셨어요?', '후훗, 간지러워요, {u}.', '네, 네! 여기 있어요.'],
+    pat: ['에헤헤… 쓰다듬어 주시니 기분 좋아요.', '{u} 손, 따뜻하네요.', '칭찬받는 기분이에요. 더 힘낼게요!'],
+    soon: ["{u}, {m}분 뒤에 '{t}' 있어요. 슬슬 준비할까요?", "'{t}'까지 {m}분 남았어요. 물 한 잔 드시고 가요."],
+    now: ["{u}, {h}이에요! '{t}' 시작할 시간이에요.", "'{t}' 시간이 됐어요. 잘 다녀오세요!"],
+    praise: ["'{t}' 끝내셨네요! 정말 수고하셨어요.", '역시 {u}! 제가 다 뿌듯해요.'],
+    missed: ["{u}, '{t}' 시간이 지났어요. 혹시 무슨 일 있으셨어요?", "'{t}' 놓치셨어요. 괜찮아요, 다시 잡아 드릴게요."],
+    morning: ["좋은 아침이에요, {u}. 오늘도 제가 챙길게요."],
+    lunch: ["{u}, 점심은 챙겨 드셨어요? 든든히 드셔야 해요."],
+    night: ["{u}, 밤이 깊었어요. 슬슬 쉬셔야죠."],
+    clear: ["오늘 일정은 다 끝냈어요! 정말 수고하셨어요."],
+    near: ["{u}, 곧 '{t}' 있어요. {m}분 남았어요."]
+  }
+}, {
+  id: 'tsun',
+  label: '츤데레',
+  desc: '툴툴대도 다 챙기는',
+  pokeMood: 'pout',
+  patMood: 'shy',
+  lines: {
+    greet: ['왔어? …딱히 기다린 건 아니거든.', '흥, 오늘 일정은 내가 봐줄 테니까 고마운 줄 알아.', '늦지나 마. 내 체면도 있으니까.'],
+    poke: ['꺅! 가, 갑자기 누르지 마!', '뭐야, 용건 있으면 말로 해!', '…한 번만 더 누르면 화낸다?'],
+    pat: ['누, 누가 쓰다듬으래! …그만하라곤 안 했어.', '흥… 오늘만 봐주는 거야.', '바보… 머리 헝클어지잖아.'],
+    soon: ["{m}분 뒤에 '{t}'야. 까먹을까 봐 말해주는 거 아니거든!", "'{t}' 곧이야. 빨리 준비해, 느림보."],
+    now: ["{h}! '{t}' 할 시간이야. 두 번 말 안 해!", "'{t}' 시작이야. 얼른 가, 내가 지켜볼 거니까."],
+    praise: ["흥, '{t}' 정도는 당연히 해야지. …잘했어.", '뭐, 나쁘지 않네. 조금은 인정해 줄게.'],
+    missed: ["'{t}' 놓쳤잖아! 내가 말했지? …걱정했단 말이야.", "하아, '{t}' 지나갔어. 다음엔 정신 차려."],
+    morning: ["…좋은 아침. 늦잠 안 잤네, 의외야."],
+    lunch: ["밥은 먹었어? …걱정돼서 묻는 건 아니야."],
+    night: ["아직도 안 자? …몸 상하면 내가 곤란하다고."],
+    clear: ["오늘 일정 다 끝냈네. 뭐, 조금은 대단해."],
+    near: ["'{t}' {m}분 남았어. 잊은 거 아니지?"]
+  }
+}, {
+  id: 'cool',
+  label: '쿨한 프로',
+  desc: '군더더기 없이 정확한',
+  pokeMood: 'normal',
+  patMood: 'shy',
+  lines: {
+    greet: ['좋은 하루입니다, {u}. 오늘 일정 브리핑 준비됐습니다.', '오셨습니까. 우선순위대로 정리해 두었습니다.', '지시만 주시면 바로 처리하겠습니다.'],
+    poke: ['…용건을 말씀해 주시죠.', '업무 중입니다, {u}.', '누르셔도 보고서는 빨라지지 않습니다.'],
+    pat: ['…업무 평가로 받아들이겠습니다.', '흠. 나쁘지 않군요.', '…한 번 더 하셔도 됩니다.'],
+    soon: ["{m}분 뒤 '{t}' 일정입니다. 준비를 권합니다.", "'{t}' {m}분 전입니다. 이동 시간을 고려하시죠."],
+    now: ["{h}입니다. '{t}' 시작 시각입니다.", "'{t}' 일정 시각이 되었습니다. 이동하시지요."],
+    praise: ["'{t}' 완료 확인했습니다. 깔끔한 처리였습니다.", '예정대로 마치셨군요. 기록해 두겠습니다.'],
+    missed: ["'{t}' 일정이 지났습니다. 재조정이 필요합니다.", "{u}, '{t}' 일정을 놓치셨습니다. 사유를 확인하겠습니다."],
+    morning: ["좋은 아침입니다. 오늘 일정부터 확인하시죠."],
+    lunch: ["점심시간입니다. 식사 후 진행하시죠."],
+    night: ["늦은 시각입니다. 휴식을 권합니다."],
+    clear: ["오늘 일정은 모두 완료됐습니다."],
+    near: ["'{t}'까지 {m}분 남았습니다."]
+  }
+}, {
+  id: 'genki',
+  label: '활발발랄',
+  desc: '에너지 넘치는 응원단',
+  pokeMood: 'happy',
+  patMood: 'happy',
+  lines: {
+    greet: ['{u}! 오늘도 힘차게 가 봐요, 아자!', '안녕하세요! 오늘 할 일, 제가 다 외워 왔어요!', '기다리고 있었어요! 뭐부터 할까요?'],
+    poke: ['꺄핫! 놀랐잖아요!', '네네네! 부르셨어요?!', '에잇, 저도 콕!'],
+    pat: ['와아, 칭찬이다! 더 해 주세요!', '헤헤, 기운이 막 솟아요!', '쓰담쓰담 충전 완료!'],
+    soon: ["{u}! {m}분 뒤 '{t}'예요! 준비, 준비!", "'{t}' 곧 시작! 지금 출발하면 딱이에요!"],
+    now: ["{h} 땡! '{t}' 할 시간이에요, 출발!", "지금이에요! '{t}', 파이팅!"],
+    praise: ["'{t}' 클리어! {u} 최고예요!", '해냈다! 이 기세로 다음 것도 가요!'],
+    missed: ["어라, '{t}' 지나가 버렸어요! 괜찮아요?", "'{t}' 놓쳤어요! 지금이라도 달려가요!"],
+    morning: ["좋은 아침이에요, {u}! 오늘도 달려 봐요!"],
+    lunch: ["점심시간이다! 맛있는 거 먹고 힘내요!"],
+    night: ["벌써 밤이에요! 내일을 위해 충전해요!"],
+    clear: ["오늘 일정 올 클리어! 최고예요!"],
+    near: ["'{t}' {m}분 전이에요! 두근두근!"]
+  }
+}, {
+  id: 'lazy',
+  label: '나른나른',
+  desc: '느긋하고 졸린',
+  pokeMood: 'worried',
+  patMood: 'happy',
+  lines: {
+    greet: ['하암… 오셨어요, {u}… 오늘도 적당히 해요…', '안녕하세요… 일정은… 제가 보긴 봤어요…', '천천히 해도 돼요… 하루는 기니까…'],
+    poke: ['으응… 깨우지 마세요…', '아야… 살살요…', '…자는 거 아니에요. 눈만 감은 거예요…'],
+    pat: ['음… 그거 좋다… 계속해 주세요…', '쓰다듬어 주면… 더 졸린데…', '후아… 녹는다…'],
+    soon: ["{m}분 뒤에 '{t}' 있대요… 슬슬 일어날까요…", "'{t}' 곧이에요… 귀찮아도 가야죠…"],
+    now: ["{h}이네요… '{t}' 할 시간이에요… 다녀오세요…", "'{t}' 시작이래요… 끝나면 같이 쉬어요…"],
+    praise: ["'{t}' 끝냈네요… 대단해요… 이제 쉬어요…", '수고했어요… 저도 덩달아 뿌듯하네요…'],
+    missed: ["'{t}' 지나갔네요… 뭐, 그럴 수도 있죠… 다음엔 가요…", "'{t}' 놓쳤어요… 괜찮아요? 무슨 일 있는 건 아니죠…"],
+    morning: ["하암… 좋은 아침이에요… 조금만 더 자고 싶다…"],
+    lunch: ["점심 먹고… 낮잠 어때요…"],
+    night: ["밤이네요… 같이 자러 가요…"],
+    clear: ["오늘 일정 다 끝났어요… 이제 누워도 돼요…"],
+    near: ["'{t}'… {m}분 남았대요…"]
+  }
+}, {
+  id: 'strict',
+  label: '엄격한 실장님',
+  desc: '시간 엄수, 봐주지 않는',
+  pokeMood: 'pout',
+  patMood: 'shy',
+  lines: {
+    greet: ['{u}, 오늘 일정은 빈틈없이 진행하겠습니다.', '시간은 약속입니다. 오늘도 엄수하시죠.', '오셨군요. 할 일이 쌓여 있습니다.'],
+    poke: ['장난칠 시간에 일정부터 확인하세요.', '{u}. 집중하세요.', '…한 번은 봐 드리겠습니다.'],
+    pat: ['…지금 뭐 하시는 겁니까. …계속하셔도 뭐라 하진 않겠습니다.', '칭찬은 결과로 받겠습니다.', '…흠. 오늘은 특별히 허락합니다.'],
+    soon: ["{m}분 뒤 '{t}'입니다. 지각은 용납하지 않습니다.", "'{t}'까지 {m}분. 지금 바로 준비하세요."],
+    now: ["{h} 정각. '{t}' 시작하십시오.", "'{t}' 시간입니다. 지체 없이 움직이세요."],
+    praise: ["'{t}' 완료. 잘하셨습니다. 이 수준을 유지하세요.", '약속을 지키셨군요. 인정합니다.'],
+    missed: ["'{t}' 일정을 놓치셨습니다. 반성하시고 다시 잡으세요.", "{u}, '{t}' 시각이 지났습니다. 이런 일이 반복되면 곤란합니다."],
+    morning: ["좋은 아침입니다. 오늘 계획에 차질 없도록 하세요."],
+    lunch: ["식사 시간입니다. 끼니를 거르지 마세요."],
+    night: ["취침 시각입니다. 내일 일정에 지장 없게 하세요."],
+    clear: ["오늘 일정을 모두 마치셨군요. 훌륭합니다."],
+    near: ["'{t}'까지 {m}분. 준비는 끝났습니까?"]
+  }
+}];
+const PRIORITIES = [{
+  id: 'low',
+  label: '낮음'
+}, {
+  id: 'mid',
+  label: '보통'
+}, {
+  id: 'high',
+  label: '높음'
+}];
+const IMAGE_SLOTS = [{
+  id: 'idle',
+  label: '기본',
+  hint: '필수'
+}, {
+  id: 'happy',
+  label: '기쁨',
+  hint: '칭찬·완료'
+}, {
+  id: 'shy',
+  label: '수줍음',
+  hint: '쓰다듬기'
+}, {
+  id: 'pout',
+  label: '삐짐',
+  hint: '콕 찌르기'
+}, {
+  id: 'worried',
+  label: '걱정',
+  hint: '일정 놓침'
+}, {
+  id: 'surprised',
+  label: '놀람',
+  hint: '곧 일정'
+}, {
+  id: 'wave',
+  label: '인사',
+  hint: '아침·등장'
+}, {
+  id: 'alert',
+  label: '알림 포즈',
+  hint: '알림 화면'
+}];
+/* 해당 표정 그림이 없을 때 대신 쓸 그림 순서 */
+const SLOT_FALLBACK = {
+  shy: 'happy',
+  wave: 'happy',
+  happy: 'idle',
+  pout: 'idle',
+  worried: 'idle',
+  surprised: 'idle',
+  alert: 'wave',
+  sleepy: 'idle'
+};
+const slotOfMood = r => !r ? 'idle' : r.pose === 'wave' ? 'wave' : ['happy', 'shy', 'pout', 'worried', 'surprised'].indexOf(r.mood) >= 0 ? r.mood : 'idle';
+
+/* ---------- 유틸 ---------- */
+function shade(hex, p) {
+  const n = parseInt(hex.slice(1), 16),
+    t = p < 0 ? 0 : 255,
+    a = Math.abs(p);
+  return '#' + [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(v + (t - v) * a).toString(16).padStart(2, '0')).join('');
+}
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const pad2 = n => String(n).padStart(2, '0');
+const dateKey = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const dueTs = t => new Date(`${t.date}T${t.time}:00`).getTime();
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const parseDate = key => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+const addDays = (key, n) => {
+  const d = parseDate(key);
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+};
+/* 날짜 표시: 오늘 / 내일 / 12월 10일 (목) */
+const dayLabel = (key, today) => {
+  if (key === today) return '오늘';
+  if (key === addDays(today, 1)) return '내일';
+  const d = parseDate(key);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WEEKDAYS[d.getDay()]})`;
+};
+const personalityOf = id => PERSONALITIES.find(p => p.id === id) || PERSONALITIES[0];
+const remainText = ms => {
+  const m = Math.max(1, Math.ceil(ms / MIN));
+  return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분 남음` : `${m}분 남음`;
+};
+const fillLine = (s, u, t, m) => s.replace(/\{u\}/g, u).replace(/\{t\}/g, t ? t.title : '').replace(/\{h\}/g, t ? t.time : '').replace(/\{m\}/g, m == null ? '' : m);
+const freshData = () => ({
+  chars: [],
+  activeId: null,
+  callName: '대표님',
+  tasks: [],
+  bg: null,
+  bgs: [],
+  chat: [],
+  settings: {
+    sound: true,
+    notif: false
+  }
+});
+function loadData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return freshData();
+    const d = {
+      ...freshData(),
+      ...JSON.parse(raw)
+    };
+    const today = dateKey(new Date());
+    d.tasks = (d.tasks || []).filter(t => t.date >= today || !t.done && !t.missed); // 지난 날짜의 끝난 일정은 정리
+    d.chars = (d.chars || []).filter(c => c.kind === 'image').map(c => ({
+      id: c.id,
+      name: c.name,
+      kind: 'image',
+      personality: c.personality,
+      view: c.view,
+      zoom: c.zoom,
+      offY: c.offY
+    })); // 예전 기본(조합형) 캐릭터는 제거
+    if (!d.chars.some(c => c.id === d.activeId)) d.activeId = null;
+    d.bgs = (d.bgs || []).filter(b => b && b.id);
+    try {
+      if (localStorage.getItem(IMAGE_KEY + 'bg_custom') && !d.bgs.some(b => b.id === 'custom')) d.bgs.push({
+        id: 'custom'
+      });
+    } catch (e) {/* 무시 */}
+    if (!d.bgs.some(b => b.id === d.bg)) d.bg = null; // 예전 기본 배경(오피스 등)은 제거
+    return d;
+  } catch (e) {
+    return freshData();
+  }
+}
+/* 설치형 앱(안드로이드)에서는 NativeBridge 로 이미지 저장·알람 예약을 폰에 맡김. 웹에서는 null */
+const NATIVE = typeof window !== 'undefined' && window.NativeBridge ? window.NativeBridge : null;
+/* 앞으로 울릴 알림 목록(5분 전·정시·다시 알림)을 폰 알람으로 예약 → 화면이 꺼져 있어도 켜지며 알림 */
+function syncNativeAlarms(d) {
+  if (!NATIVE) return;
+  try {
+    const c = d.chars.find(x => x.id === d.activeId),
+      now = Date.now(),
+      list = [];
+    if (c) {
+      const L = personalityOf(c.personality).lines;
+      d.tasks.forEach(t => {
+        if (t.done) return;
+        const due = dueTs(t);
+        if (!t.n5 && due - SOON_MS > now) list.push({
+          id: t.id + '_s',
+          at: due - SOON_MS,
+          title: `${c.name} · 5분 전 · ${t.time} ${t.title}`,
+          body: fillLine(L.soon[0], d.callName, t, 5)
+        });
+        if (!t.n0 && due > now) list.push({
+          id: t.id + '_n',
+          at: due,
+          title: `${c.name} · ${t.time} ${t.title}`,
+          body: fillLine(L.now[0], d.callName, t)
+        });
+        if (t.snoozeUntil && t.snoozeUntil > now) list.push({
+          id: t.id + '_z',
+          at: t.snoozeUntil,
+          title: `${c.name} · 다시 알림 · ${t.title}`,
+          body: fillLine(L.now[0], d.callName, t)
+        });
+      });
+    }
+    NATIVE.syncAlarms(JSON.stringify(list));
+  } catch (e) {/* 무시 */}
+}
+function saveData(d) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
+  } catch (e) {/* 저장 불가 환경에서는 메모리로만 동작 */}
+  syncNativeAlarms(d);
+}
+
+/* 사용자가 넣은 캐릭터 이미지는 캐릭터·슬롯별로 따로 저장 (용량 초과 시 false) */
+function loadImages() {
+  if (NATIVE) {
+    try {
+      return JSON.parse(NATIVE.allImages() || '{}');
+    } catch (e) {
+      return {};
+    }
+  }
+  const out = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(IMAGE_KEY) === 0) out[k.slice(IMAGE_KEY.length)] = localStorage.getItem(k);
+    }
+  } catch (e) {/* 무시 */}
+  return out;
+}
+function storeImage(key, dataUrl) {
+  if (NATIVE) {
+    try {
+      return !!NATIVE.putImage(key, dataUrl || '');
+    } catch (e) {
+      return false;
+    }
+  }
+  try {
+    if (dataUrl) localStorage.setItem(IMAGE_KEY + key, dataUrl);else localStorage.removeItem(IMAGE_KEY + key);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+/* 가장자리에서 이어진 배경색을 지워 캐릭터만 남김 (단색·단순 배경용). px: RGBA 배열, tol: 색 허용치 */
+function removeBackground(px, w, h, tol) {
+  const n = w * h,
+    mark = new Uint8Array(n),
+    stack = new Int32Array(n),
+    ref = new Int32Array(n),
+    t2 = tol * tol * 3;
+  let sp = 0;
+  const near = (o, c) => {
+    const dr = px[o] - (c >> 16 & 255),
+      dg = px[o + 1] - (c >> 8 & 255),
+      db = px[o + 2] - (c & 255);
+    return dr * dr + dg * dg + db * db <= t2;
+  };
+  const push = (i, c) => {
+    if (mark[i]) return;
+    const o = i * 4;
+    if (px[o + 3] < 16 || near(o, c)) {
+      mark[i] = 1;
+      stack[sp] = i;
+      ref[sp++] = c;
+    }
+  };
+  const corners = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]].map(([x, y]) => {
+    const o = (y * w + x) * 4;
+    return px[o] << 16 | px[o + 1] << 8 | px[o + 2];
+  });
+  const seed = i => {
+    for (const c of corners) {
+      if (near(i * 4, c) || px[i * 4 + 3] < 16) {
+        push(i, c);
+        return;
+      }
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    seed(x);
+    seed(n - w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    seed(y * w);
+    seed(y * w + w - 1);
+  }
+  while (sp) {
+    sp--;
+    const i = stack[sp],
+      c = ref[sp],
+      x = i % w;
+    if (x > 0) push(i - 1, c);
+    if (x < w - 1) push(i + 1, c);
+    if (i >= w) push(i - w, c);
+    if (i < n - w) push(i + w, c);
+  }
+  let removed = 0;
+  for (let i = 0; i < n; i++) {
+    if (mark[i]) {
+      px[i * 4 + 3] = 0;
+      removed++;
+      continue;
+    }
+    const x = i % w;
+    if (x > 0 && mark[i - 1] || x < w - 1 && mark[i + 1] || i >= w && mark[i - w] || i < n - w && mark[i + w]) px[i * 4 + 3] = Math.round(px[i * 4 + 3] * 0.55); // 테두리는 반투명으로 부드럽게
+  }
+  return removed;
+}
+const readFileUrl = file => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onerror = () => reject(new Error('read'));
+  r.onload = () => resolve(r.result);
+  r.readAsDataURL(file);
+});
+const loadImageEl = src => new Promise((resolve, reject) => {
+  const img = new Image();
+  img.onerror = () => reject(new Error('decode'));
+  img.onload = () => resolve(img);
+  img.src = src;
+});
+const canvasUrl = cv => {
+  const url = cv.toDataURL('image/webp', 0.86);
+  return url.indexOf('data:image/webp') === 0 ? url : cv.toDataURL('image/png');
+};
+/* 캐릭터 그림: 줄이고 → (선택) 배경 제거 → 빈 여백을 잘라 캐릭터만 남긴 저장용 주소로 */
+function processCharImage(img, tol) {
+  const k = Math.min(1, 760 / img.height, 620 / img.width),
+    cv = document.createElement('canvas');
+  cv.width = Math.max(4, Math.round(img.width * k));
+  cv.height = Math.max(4, Math.round(img.height * k));
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  const id = ctx.getImageData(0, 0, cv.width, cv.height),
+    px = id.data,
+    w = cv.width,
+    h = cv.height;
+  if (tol > 0) removeBackground(px, w, h, tol);
+  let x0 = w,
+    y0 = h,
+    x1 = -1,
+    y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 12) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < x0 || (x1 - x0) * (y1 - y0) < w * h * 0.02) return null; // 거의 다 지워졌으면 실패로 처리
+  ctx.putImageData(id, 0, 0);
+  const out = document.createElement('canvas');
+  out.width = x1 - x0 + 1;
+  out.height = y1 - y0 + 1;
+  out.getContext('2d').drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return canvasUrl(out);
+}
+function processBgImage(img) {
+  const k = Math.min(1, 900 / img.height, 900 / img.width),
+    cv = document.createElement('canvas');
+  cv.width = Math.round(img.width * k);
+  cv.height = Math.round(img.height * k);
+  cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', 0.82);
+}
+
+/* ---------- 효과음 (Web Audio API) ---------- */
+const SOUNDS = {
+  tap: [[660, 0.06]],
+  poke: [[880, 0.07], [1175, 0.09]],
+  pat: [[659, 0.08], [784, 0.08], [988, 0.14]],
+  alarm: [[988, 0.12], [1319, 0.12], [988, 0.12], [1319, 0.22]],
+  joy: [[523, 0.09], [659, 0.09], [784, 0.09], [1047, 0.2]],
+  sad: [[392, 0.16], [330, 0.26]]
+};
+function useBeeper(enabledRef) {
+  const ctxRef = useRef(null);
+  const unlock = useCallback(() => {
+    try {
+      if (!ctxRef.current) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) ctxRef.current = new AC();
+      }
+      if (ctxRef.current && ctxRef.current.state === 'suspended') ctxRef.current.resume();
+    } catch (e) {/* 오디오 불가 환경 */}
+  }, []);
+  const beep = useCallback(name => {
+    if (!enabledRef.current) return;
+    try {
+      const ctx = ctxRef.current;
+      if (!ctx || ctx.state !== 'running') return;
+      let at = ctx.currentTime + 0.01;
+      (SOUNDS[name] || SOUNDS.tap).forEach(([freq, len]) => {
+        const osc = ctx.createOscillator(),
+          gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.12, at);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + len);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(at);
+        osc.stop(at + len + 0.02);
+        at += len + 0.03;
+      });
+    } catch (e) {/* 무시 */}
+  }, []);
+  return {
+    unlock,
+    beep
+  };
+}
+const notifSupported = () => typeof window !== 'undefined' && 'Notification' in window;
+const notifPermission = () => {
+  try {
+    return notifSupported() ? Notification.permission : 'unsupported';
+  } catch (e) {
+    return 'unsupported';
+  }
+};
+function pushNotification(title, body) {
+  try {
+    if (notifPermission() === 'granted') new Notification(title, {
+      body,
+      tag: 'my-biseo'
+    });
+  } catch (e) {/* 일부 모바일 브라우저는 생성자 미지원 */}
+}
+
+/* ---------- 배경: 사용자가 넣은 이미지만 사용 (없으면 단색 바탕) ---------- */
+function SceneBackdrop({
+  bg,
+  images,
+  tone
+}) {
+  if (bg && images['bg_' + bg]) return /*#__PURE__*/React.createElement("img", {
+    className: "scene_bg",
+    src: images['bg_' + bg],
+    alt: "",
+    style: {
+      objectFit: 'cover'
+    }
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
+    className: "scene_bg",
+    style: {
+      background: `linear-gradient(180deg, ${shade(tone, 0.55)}, ${shade(tone, 0.86)})`
+    }
+  }), /*#__PURE__*/React.createElement("i", {
+    className: "scene_glow",
+    style: {
+      background: 'radial-gradient(circle, #ffffffcc, transparent 68%)'
+    }
+  }), /*#__PURE__*/React.createElement("i", {
+    className: "scene_floor",
+    style: {
+      background: shade(tone, 0.4)
+    }
+  }));
+}
+
+/* =========================== 화면 컴포넌트 =========================== */
+const sceneTone = () => '#ff9ab6';
+
+/* 캐릭터 한 명 그리기: 사용자가 슬롯(기본·기쁨·알림 포즈)에 넣은 그림을 상황에 맞춰 보여 줌 */
+function CharFigure({
+  char,
+  images,
+  slot = 'idle',
+  size = 220,
+  free
+}) {
+  let sl = slot;
+  while (sl && !images[char.id + '_' + sl]) sl = SLOT_FALLBACK[sl];
+  const src = images[char.id + '_' + (sl || 'idle')] || images[char.id + '_idle'];
+  if (!src) return /*#__PURE__*/React.createElement("span", {
+    className: "image_empty flex flex-col items-center justify-center gap-1 text-center tx_sub",
+    style: {
+      width: size * 0.8,
+      height: size * 1.28,
+      fontSize: Math.max(10, size / 16)
+    }
+  }, /*#__PURE__*/React.createElement(ImagePlus, {
+    size: Math.max(16, size / 7)
+  }), "이미지를 넣어 주세요");
+  return /*#__PURE__*/React.createElement("img", {
+    src: src,
+    alt: "",
+    draggable: "false",
+    style: {
+      height: size * 1.28,
+      maxWidth: free ? 'none' : size * 1.25,
+      objectFit: 'contain',
+      display: 'block'
+    }
+  });
+}
+/* 보여 주는 방식: 상반신 크게(기본) 또는 전신. 상반신은 그림을 키워 위쪽만 보이게 함 */
+const isBust = char => char.view !== 'full';
+/* 상반신 보기에서 그림을 아래로 내리는 정도(px). 기본 28 */
+const dropOf = char => isBust(char) ? typeof char.offY === 'number' ? char.offY : 28 : 0;
+const zoomOf = char => isBust(char) ? Math.min(3, Math.max(1.2, char.zoom || 1.8)) : 1;
+
+/* 표정 효과: 그림 위에 만화식 기호(반짝이·하트·화남·땀·홍조 등)를 얹어 감정을 표현 */
+const FX_ICON = {
+  sparkle: /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M12 0 L14.6 9.4 L24 12 L14.6 14.6 L12 24 L9.4 14.6 L0 12 L9.4 9.4 Z",
+    fill: "#ffd34d"
+  })),
+  heart: /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M12 21s-8-5.2-8-11a4.6 4.6 0 0 1 8-3 4.6 4.6 0 0 1 8 3c0 5.8-8 11-8 11z",
+    fill: "#ff6f91"
+  })),
+  anger: /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M9 2 Q9 9 2 9 M15 2 Q15 9 22 9 M9 22 Q9 15 2 15 M15 22 Q15 15 22 15",
+    fill: "none",
+    stroke: "#ff4d5e",
+    strokeWidth: "3.4",
+    strokeLinecap: "round"
+  })),
+  sweat: /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M12 2 C12 2 5 12 5 16 a7 7 0 0 0 14 0 C19 12 12 2 12 2z",
+    fill: "#7cc8f5"
+  }), /*#__PURE__*/React.createElement("ellipse", {
+    cx: "9.5",
+    cy: "16",
+    rx: "1.6",
+    ry: "3",
+    fill: "#fff",
+    opacity: ".8"
+  })),
+  blush: /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M3 16 L8 6 M10 16 L15 6 M17 16 L22 6",
+    fill: "none",
+    stroke: "#ff7f9c",
+    strokeWidth: "3",
+    strokeLinecap: "round"
+  })),
+  gloom: /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M4 2 V16 M10 2 V20 M16 2 V14 M21 2 V18",
+    fill: "none",
+    stroke: "#7a86b8",
+    strokeWidth: "2.6",
+    strokeLinecap: "round"
+  }))
+};
+const FX_SET = {
+  happy: [['sparkle', 14, 6, 30, 0], ['sparkle', 76, 16, 22, .4], ['note', 80, 2, 26, .2]],
+  shy: [['blush', 26, 22, 26, 0], ['blush', 62, 22, 26, 0], ['heart', 78, 4, 24, .3], ['heart', 12, 10, 18, .7]],
+  pout: [['anger', 74, 2, 34, 0], ['puff', 12, 20, 22, .3]],
+  worried: [['sweat', 76, 6, 26, 0], ['gloom', 14, 0, 30, .2]],
+  surprised: [['bang', 78, 0, 40, 0], ['bang', 12, 6, 28, .15]],
+  sleepy: [['zzz', 72, 0, 26, 0]],
+  thinking: [['dots', 74, 2, 30, 0]]
+};
+function MoodFx({
+  mood
+}) {
+  const set = FX_SET[mood];
+  if (!set) return null;
+  const text = {
+    note: ['♪', '#ff6f91'],
+    bang: ['!', '#ffb13d'],
+    zzz: ['Z z z', '#8f8cf2'],
+    dots: ['· · ·', '#9b878d'],
+    puff: ['=3', '#ff4d5e']
+  };
+  return /*#__PURE__*/React.createElement(React.Fragment, null, set.map(([k, x, y, size, delay], i) => /*#__PURE__*/React.createElement("span", {
+    key: mood + i,
+    className: 'mood_fx ' + (k === 'blush' || k === 'gloom' ? 'mood_fx_still' : ''),
+    style: {
+      left: x + '%',
+      top: y + '%',
+      width: text[k] ? 'auto' : size,
+      height: text[k] ? 'auto' : size,
+      fontSize: size,
+      color: text[k] ? text[k][1] : undefined,
+      animationDelay: delay + 's'
+    }
+  }, text[k] ? text[k][0] : FX_ICON[k])));
+}
+/* 상황(반응 종류·표정)에 맞는 몸짓 */
+const animOf = r => !r ? 'girl_anim_breathe' : r.kind === 'joy' ? 'girl_anim_jump' : r.pose === 'wave' ? 'girl_anim_tilt' : {
+  happy: 'girl_anim_bounce',
+  shy: 'girl_anim_sway',
+  pout: 'girl_anim_huff',
+  worried: 'girl_anim_droop',
+  surprised: 'girl_anim_startle',
+  sleepy: 'girl_anim_nod'
+}[r.mood] || (r.kind === 'poke' ? 'girl_anim_hop' : 'girl_anim_breathe');
+function CharScene({
+  char,
+  images,
+  bg,
+  speech,
+  reaction,
+  onPoke,
+  onPat
+}) {
+  const g = useRef({
+    down: false,
+    dist: 0,
+    moved: 0,
+    x: 0,
+    y: 0,
+    last: 0
+  });
+  const tone = sceneTone(char),
+    kind = reaction ? reaction.kind : null;
+  const anim = animOf(reaction);
+  const down = e => {
+    const s = g.current;
+    s.down = true;
+    s.dist = 0;
+    s.moved = 0;
+    s.x = e.clientX;
+    s.y = e.clientY;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (err) {/* 무시 */}
+  };
+  const move = e => {
+    const s = g.current;
+    if (!s.down) return;
+    const d = Math.hypot(e.clientX - s.x, e.clientY - s.y);
+    s.x = e.clientX;
+    s.y = e.clientY;
+    s.dist += d;
+    s.moved += d;
+    if (s.dist > 140 && Date.now() - s.last > 1800) {
+      s.last = Date.now();
+      s.dist = 0;
+      onPat();
+    }
+  };
+  const up = () => {
+    const s = g.current;
+    if (s.down && s.moved < 12) onPoke();
+    s.down = false;
+  };
+  return /*#__PURE__*/React.createElement("section", {
+    className: "char_scene flex-1 min-h-[372px] flex flex-col",
+    "aria-label": `${char.name} 비서`
+  }, /*#__PURE__*/React.createElement(SceneBackdrop, {
+    bg: bg,
+    images: images,
+    tone: tone
+  }), /*#__PURE__*/React.createElement("p", {
+    className: 'speech_bubble relative z-10 mx-4 mt-4 px-4 py-2.5 text-[14.5px] leading-snug min-h-[46px] flex items-center justify-center text-center ' + (speech.kind === 'alert' ? 'speech_bubble_alert' : ''),
+    "aria-live": "polite"
+  }, speech.text), isBust(char) ? /*#__PURE__*/React.createElement("div", {
+    className: "relative flex-1 overflow-hidden"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "absolute inset-x-0 bottom-0 flex justify-center items-start",
+    style: {
+      top: dropOf(char)
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: 'girl_holder ' + anim,
+    "aria-label": `${char.name} 터치하기 (누르거나 문지르기)`,
+    onPointerDown: down,
+    onPointerMove: move,
+    onPointerUp: up,
+    onPointerCancel: () => {
+      g.current.down = false;
+    },
+    onKeyDown: e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onPoke();
+      }
+    }
+  }, /*#__PURE__*/React.createElement(CharFigure, {
+    char: char,
+    images: images,
+    slot: slotOfMood(reaction),
+    size: 236 * zoomOf(char),
+    free: true
+  }), /*#__PURE__*/React.createElement(MoodFx, {
+    mood: reaction ? reaction.mood : null
+  }))), /*#__PURE__*/React.createElement("p", {
+    className: "scene_hint absolute left-1/2 -translate-x-1/2 bottom-2 text-[11.5px] px-2.5 py-0.5 flex items-center gap-1 whitespace-nowrap"
+  }, /*#__PURE__*/React.createElement(Hand, {
+    size: 12
+  }), "콕 누르거나 쓰다듬어 보세요")) : /*#__PURE__*/React.createElement("div", {
+    className: "relative flex-1 flex flex-col items-center justify-end pb-4"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: 'girl_holder ' + anim,
+    "aria-label": `${char.name} 터치하기 (누르거나 문지르기)`,
+    onPointerDown: down,
+    onPointerMove: move,
+    onPointerUp: up,
+    onPointerCancel: () => {
+      g.current.down = false;
+    },
+    onKeyDown: e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onPoke();
+      }
+    }
+  }, /*#__PURE__*/React.createElement(CharFigure, {
+    char: char,
+    images: images,
+    slot: slotOfMood(reaction),
+    size: 236
+  }), /*#__PURE__*/React.createElement(MoodFx, {
+    mood: reaction ? reaction.mood : null
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "girl_shadow"
+  }), /*#__PURE__*/React.createElement("p", {
+    className: "scene_hint text-[11.5px] mt-1 px-2.5 py-0.5 flex items-center gap-1"
+  }, /*#__PURE__*/React.createElement(Hand, {
+    size: 12
+  }), "콕 누르거나 쓰다듬어 보세요")));
+}
+function HomeView({
+  data,
+  char,
+  images,
+  now,
+  speech,
+  reaction,
+  onPoke,
+  onPat,
+  onOpenSchedule
+}) {
+  const d = new Date(now),
+    today = dateKey(d);
+  const upcoming = data.tasks.filter(t => !t.done && dueTs(t) > now).sort((x, y) => dueTs(x) - dueTs(y))[0];
+  const lateCount = data.tasks.filter(t => !t.done && t.missed).length;
+  const left = data.tasks.filter(t => !t.done && t.date === today).length,
+    done = data.tasks.filter(t => t.done).length;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-3 min-h-full"
+  }, /*#__PURE__*/React.createElement(CharScene, {
+    char: char,
+    images: images,
+    bg: data.bg,
+    speech: speech,
+    reaction: reaction,
+    onPoke: onPoke,
+    onPat: onPat
+  }), /*#__PURE__*/React.createElement("button", {
+    onClick: onOpenSchedule,
+    className: "soft_card px-3.5 py-3 text-left flex items-center gap-2.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "w-9 h-9 rounded-full bg_accent_soft tx_accent flex items-center justify-center shrink-0"
+  }, /*#__PURE__*/React.createElement(Clock, {
+    size: 18
+  })), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 min-w-0"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[14px] tx_ink truncate"
+  }, upcoming ? `다음 일정: ${upcoming.date !== today ? dayLabel(upcoming.date, today) + ' ' : ''}${upcoming.time} ${upcoming.title}${upcoming.date === today ? ` (${remainText(dueTs(upcoming) - now)})` : ''}` : '다음 일정이 없어요. 일정을 추가해 보세요'), /*#__PURE__*/React.createElement("span", {
+    className: "block text-[12px] tx_sub num_tab"
+  }, "오늘 남은 일정 ", left, "개 · 완료 ", done, "개")), lateCount > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0 flex items-center gap-1 text-[12px] px-2 py-1 rounded-full",
+    style: {
+      background: '#ffe1e4',
+      color: '#e0465a'
+    }
+  }, /*#__PURE__*/React.createElement(AlertTriangle, {
+    size: 13
+  }), "놓침 ", lateCount), /*#__PURE__*/React.createElement(ChevronRight, {
+    size: 18,
+    className: "shrink-0 tx_sub"
+  })));
+}
+
+/* 알림 등장 연출: 화면 전체를 덮고 비서가 포즈를 잡으며 일정을 알려 줌 */
+function AlarmOverlay({
+  alarm,
+  char,
+  images,
+  onClose
+}) {
+  const tone = sceneTone(char);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "alarm_layer fixed inset-0 z-50 flex flex-col items-center justify-between overflow-hidden",
+    role: "alertdialog",
+    "aria-modal": "true",
+    "aria-label": "일정 알림",
+    style: {
+      background: `radial-gradient(circle at 50% 46%, ${shade(tone, 0.25)}, #2a1f33 78%)`
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "alarm_rays"
+  }), [[12, 16, 0, 22], [82, 12, .3, 28], [20, 54, .6, 18], [86, 48, .9, 22], [50, 8, 1.2, 16], [8, 78, .45, 20], [90, 76, .75, 24]].map(([l, t, dl, fs], i) => /*#__PURE__*/React.createElement("span", {
+    key: i,
+    className: "alarm_star",
+    style: {
+      left: l + '%',
+      top: t + '%',
+      animationDelay: dl + 's',
+      fontSize: fs
+    }
+  }, "✦")), /*#__PURE__*/React.createElement("div", {
+    className: "relative z-10 text-center text-white pt-10 px-6"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "alarm_chip font_display inline-flex items-center gap-1.5 px-4 py-1.5 text-[15px]"
+  }, /*#__PURE__*/React.createElement(AlarmClock, {
+    size: 16
+  }), alarm.kind === 'soon' ? `${alarm.m}분 전` : '지금이에요!'), /*#__PURE__*/React.createElement("p", {
+    className: "font_display num_tab text-[64px] leading-none mt-3 alarm_time"
+  }, alarm.task.time), /*#__PURE__*/React.createElement("p", {
+    className: "font_display text-[26px] mt-1 break-keep"
+  }, alarm.task.title)), /*#__PURE__*/React.createElement("div", {
+    className: "relative z-10 flex flex-col items-center"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "girl_holder alarm_enter"
+  }, /*#__PURE__*/React.createElement(CharFigure, {
+    char: char,
+    images: images,
+    slot: "alert",
+    size: 250
+  }), /*#__PURE__*/React.createElement(MoodFx, {
+    mood: "happy"
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "relative z-10 w-full max-w-[430px] px-5 pb-6 flex flex-col gap-3"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "speech_bubble speech_bubble_up px-4 py-3 text-[15px] text-center leading-snug"
+  }, alarm.text), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, alarm.kind === 'now' && /*#__PURE__*/React.createElement("button", {
+    onClick: () => onClose('snooze'),
+    className: "flex-1 alarm_btn_ghost py-3.5 text-[15px] font_display"
+  }, "5분 뒤 다시"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onClose('ok'),
+    className: "flex-1 alarm_btn_ghost py-3.5 text-[15px] font_display"
+  }, "확인"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onClose('done'),
+    className: "flex-1 main_btn py-3.5 text-[15px] flex items-center justify-center gap-1"
+  }, /*#__PURE__*/React.createElement(Check, {
+    size: 17
+  }), "완료했어요"))));
+}
+function ScheduleView({
+  data,
+  char,
+  now,
+  onAdd,
+  onToggle,
+  onDelete
+}) {
+  const nowD = new Date(now),
+    today = dateKey(nowD);
+  const [title, setTitle] = useState('');
+  const [sel, setSel] = useState(today); // 고른 날짜
+  const [ym, setYm] = useState({
+    y: nowD.getFullYear(),
+    m: nowD.getMonth()
+  }); // 보고 있는 달
+  const [hh, setHh] = useState(pad2((nowD.getHours() + 1) % 24));
+  const [mm, setMm] = useState('00');
+  const [priority, setPriority] = useState('mid');
+  const time = `${hh}:${mm}`,
+    past = new Date(`${sel}T${time}:00`).getTime() <= now;
+  const ok = title.trim() && !past;
+  const submit = e => {
+    e.preventDefault();
+    if (!ok) return;
+    onAdd({
+      title: title.trim(),
+      time,
+      priority,
+      date: sel
+    });
+    setTitle('');
+  };
+  const quick = min => {
+    const d = new Date(now + min * MIN);
+    setSel(dateKey(d));
+    setYm({
+      y: d.getFullYear(),
+      m: d.getMonth()
+    });
+    setHh(pad2(d.getHours()));
+    setMm(pad2(d.getMinutes()));
+  };
+  /* 달력 칸: 앞쪽 빈칸 + 그 달의 날짜 */
+  const first = new Date(ym.y, ym.m, 1),
+    days = new Date(ym.y, ym.m + 1, 0).getDate();
+  const cells = Array.from({
+    length: first.getDay()
+  }, () => null).concat(Array.from({
+    length: days
+  }, (_, i) => `${ym.y}-${pad2(ym.m + 1)}-${pad2(i + 1)}`));
+  const busy = {};
+  data.tasks.forEach(t => {
+    if (!t.done) busy[t.date] = true;
+  });
+  const isThisMonth = ym.y === nowD.getFullYear() && ym.m === nowD.getMonth();
+  const move = n => {
+    const d = new Date(ym.y, ym.m + n, 1);
+    setYm({
+      y: d.getFullYear(),
+      m: d.getMonth()
+    });
+  };
+  const tasks = [...data.tasks].sort((x, y) => x.done - y.done || dueTs(x) - dueTs(y));
+  const groups = [];
+  tasks.forEach(t => {
+    const k = t.done ? 'done' : t.date;
+    const g = groups.find(x => x.k === k);
+    if (g) g.items.push(t);else groups.push({
+      k,
+      items: [t]
+    });
+  });
+  const pColor = {
+    low: '#9b878d',
+    mid: '#ff9f43',
+    high: '#e0465a'
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-3 min-h-full"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "text-[22px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(CalendarClock, {
+    size: 22,
+    className: "tx_accent"
+  }), "스케줄 · 할 일"), /*#__PURE__*/React.createElement("form", {
+    onSubmit: submit,
+    className: "soft_card p-3 flex flex-col gap-3"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center justify-between mb-1.5"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => move(-1),
+    disabled: isThisMonth,
+    "aria-label": "이전 달",
+    className: "cal_nav flex items-center justify-center"
+  }, /*#__PURE__*/React.createElement(ChevronLeft, {
+    size: 20
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "font_display text-[18px] tx_ink num_tab",
+    "aria-live": "polite"
+  }, ym.y, "년 ", ym.m + 1, "월"), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => move(1),
+    "aria-label": "다음 달",
+    className: "cal_nav flex items-center justify-center"
+  }, /*#__PURE__*/React.createElement(ChevronRight, {
+    size: 20
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-7 text-center text-[12px] tx_sub mb-1"
+  }, WEEKDAYS.map((w, i) => /*#__PURE__*/React.createElement("span", {
+    key: w,
+    style: i === 0 ? {
+      color: '#e0465a'
+    } : i === 6 ? {
+      color: '#4f8fe0'
+    } : null
+  }, w))), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-7 gap-y-1",
+    role: "group",
+    "aria-label": "날짜 고르기"
+  }, cells.map((k, i) => k === null ? /*#__PURE__*/React.createElement("span", {
+    key: 'e' + i
+  }) : /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: k,
+    onClick: () => setSel(k),
+    disabled: k < today,
+    "aria-pressed": sel === k,
+    "aria-label": `${ym.m + 1}월 ${Number(k.slice(8))}일${busy[k] ? ', 일정 있음' : ''}`,
+    className: 'cal_day num_tab ' + (sel === k ? 'cal_day_on ' : '') + (k === today ? 'cal_day_today' : '')
+  }, Number(k.slice(8)), busy[k] && /*#__PURE__*/React.createElement("i", {
+    className: "cal_dot"
+  }))))), /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2 flex-wrap"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[13px] tx_sub shrink-0"
+  }, "시간"), /*#__PURE__*/React.createElement("select", {
+    id: "task_hour_select",
+    className: "field_input px-2.5 py-2.5 text-[16px] num_tab",
+    value: hh,
+    onChange: e => setHh(e.target.value),
+    "aria-label": "시"
+  }, Array.from({
+    length: 24
+  }, (_, i) => /*#__PURE__*/React.createElement("option", {
+    key: i,
+    value: pad2(i)
+  }, i < 12 ? '오전' : '오후', " ", i % 12 === 0 ? 12 : i % 12, "시"))), /*#__PURE__*/React.createElement("select", {
+    id: "task_min_select",
+    className: "field_input px-2.5 py-2.5 text-[16px] num_tab",
+    value: mm,
+    onChange: e => setMm(e.target.value),
+    "aria-label": "분"
+  }, Array.from({
+    length: 60
+  }, (_, i) => /*#__PURE__*/React.createElement("option", {
+    key: i,
+    value: pad2(i)
+  }, pad2(i), "분"))), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1.5 ml-auto"
+  }, [[10, '10분 뒤'], [30, '30분 뒤'], [60, '1시간 뒤']].map(([n, l]) => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: n,
+    onClick: () => quick(n),
+    className: "sub_btn px-2.5 py-1.5 text-[12.5px] rounded-full"
+  }, l)))), /*#__PURE__*/React.createElement("input", {
+    id: "task_title_input",
+    className: "field_input px-4 py-3 text-[15px]",
+    placeholder: "일정 제목 (예: 주간 회의)",
+    maxLength: 24,
+    value: title,
+    onChange: e => setTitle(e.target.value),
+    "aria-label": "일정 제목"
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1.5 items-center",
+    role: "group",
+    "aria-label": "중요도"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[13px] tx_sub shrink-0 mr-1"
+  }, "중요도"), PRIORITIES.map(p => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: p.id,
+    onClick: () => setPriority(p.id),
+    "aria-pressed": priority === p.id,
+    className: 'flex-1 py-2 text-[13.5px] rounded-[14px] ' + (priority === p.id ? 'bg_accent' : 'sub_btn')
+  }, p.label))), /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    disabled: !ok,
+    className: "main_btn py-3 text-[16px] flex items-center justify-center gap-1.5"
+  }, /*#__PURE__*/React.createElement(Plus, {
+    size: 18
+  }), dayLabel(sel, today), " ", time, " 일정 추가"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] leading-snug",
+    style: {
+      color: past ? '#e0465a' : 'var(--sub)'
+    }
+  }, past ? '이미 지난 시각이에요. 날짜나 시간을 다시 골라 주세요.' : `5분 전과 정시에 ${char.name}이(가) 등장해서 알려 드려요.`)), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-2"
+  }, tasks.length === 0 && /*#__PURE__*/React.createElement("p", {
+    className: "soft_card text-center text-[14px] tx_sub py-8"
+  }, "아직 일정이 없어요.", /*#__PURE__*/React.createElement("br", null), "달력에서 날짜를 고르고 첫 일정을 추가해 보세요."), groups.map(g => /*#__PURE__*/React.createElement("section", {
+    key: g.k,
+    className: "flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("h3", {
+    className: "font_display text-[15px] tx_sub px-1 mt-1"
+  }, g.k === 'done' ? '완료한 일정' : dayLabel(g.k, today) + (g.k === today || g.k === addDays(today, 1) ? ` · ${parseDate(g.k).getMonth() + 1}월 ${parseDate(g.k).getDate()}일` : '')), /*#__PURE__*/React.createElement("ul", {
+    className: "flex flex-col gap-2"
+  }, g.items.map(t => {
+    const p = PRIORITIES.find(x => x.id === t.priority) || PRIORITIES[1],
+      late = !t.done && dueTs(t) <= now;
+    return /*#__PURE__*/React.createElement("li", {
+      key: t.id,
+      className: 'soft_card px-3 py-2.5 flex items-center gap-3 ' + (t.done ? 'opacity-60' : '')
+    }, /*#__PURE__*/React.createElement("button", {
+      onClick: () => onToggle(t.id),
+      "aria-label": t.done ? `${t.title} 완료 취소` : `${t.title} 완료`,
+      "aria-pressed": t.done,
+      className: 'task_check shrink-0 flex items-center justify-center ' + (t.done ? 'task_check_on' : '')
+    }, t.done && /*#__PURE__*/React.createElement(Check, {
+      size: 20
+    })), /*#__PURE__*/React.createElement("div", {
+      className: "flex-1 min-w-0"
+    }, /*#__PURE__*/React.createElement("p", {
+      className: 'text-[15px] tx_ink truncate leading-tight ' + (t.done ? 'line-through' : '')
+    }, t.title), /*#__PURE__*/React.createElement("p", {
+      className: "text-[12px] tx_sub leading-tight mt-1 flex items-center gap-1.5 flex-wrap"
+    }, /*#__PURE__*/React.createElement("span", {
+      className: "num_tab tx_ink"
+    }, t.done ? dayLabel(t.date, today) + ' ' : '', t.time), /*#__PURE__*/React.createElement("span", {
+      className: "px-1.5 rounded-full text-white",
+      style: {
+        background: pColor[p.id]
+      }
+    }, p.label), t.done ? /*#__PURE__*/React.createElement("span", null, "완료") : t.snoozeUntil ? /*#__PURE__*/React.createElement("span", null, "5분 뒤 다시 알림") : late ? /*#__PURE__*/React.createElement("span", {
+      className: "flex items-center gap-0.5",
+      style: {
+        color: '#e0465a'
+      }
+    }, /*#__PURE__*/React.createElement(AlertTriangle, {
+      size: 12
+    }), t.missed ? '놓쳤어요' : '지금이에요') : t.date === today ? /*#__PURE__*/React.createElement("span", null, remainText(dueTs(t) - now)) : null)), /*#__PURE__*/React.createElement("button", {
+      onClick: () => onDelete(t.id),
+      "aria-label": `${t.title} 삭제`,
+      className: "p-2 shrink-0 tx_sub"
+    }, /*#__PURE__*/React.createElement(Trash2, {
+      size: 18
+    })));
+  }))))));
+}
+function RosterView({
+  data,
+  images,
+  first,
+  onSelect,
+  onEdit,
+  onNew,
+  onBg,
+  onBgAdd,
+  onBgDelete
+}) {
+  const [bgErr, setBgErr] = useState('');
+  useEffect(() => {
+    if (first) return;
+    const h = e => {
+      const f = pastedImage(e);
+      if (f) {
+        e.preventDefault();
+        pickBg(f);
+      }
+    };
+    document.addEventListener('paste', h);
+    return () => document.removeEventListener('paste', h);
+  }, [first]);
+  const pickBg = async file => {
+    if (!file) return;
+    setBgErr('');
+    try {
+      const img = await loadImageEl(await readFileUrl(file));
+      if (!onBgAdd(processBgImage(img))) setBgErr('저장 공간이 부족해요. 더 작은 이미지를 골라 주세요.');
+    } catch (e) {
+      setBgErr('이 파일은 이미지로 읽을 수 없어요.');
+    }
+  };
+  return /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-3 min-h-full"
+  }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("h2", {
+    className: "text-[22px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(Users, {
+    size: 22,
+    className: "tx_accent"
+  }), first ? data.chars.length ? '함께할 비서를 골라 주세요' : '첫 비서를 만들어 주세요' : '비서 캐릭터'), /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_sub"
+  }, "캐릭터 그림을 넣고 이름과 성격을 정하면 내 비서가 돼요. 여러 명을 만들어 두고 바꿔 가며 쓸 수 있어요.")), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-2 gap-2.5"
+  }, data.chars.map(c => {
+    const on = c.id === data.activeId,
+      p = personalityOf(c.personality);
+    return /*#__PURE__*/React.createElement("div", {
+      key: c.id,
+      className: 'pick_card p-2.5 flex flex-col items-center text-center gap-1 ' + (on ? 'pick_card_on' : '')
+    }, /*#__PURE__*/React.createElement(CharFigure, {
+      char: c,
+      images: images,
+      mood: on ? 'happy' : 'normal',
+      pose: "idle",
+      size: 92
+    }), /*#__PURE__*/React.createElement("span", {
+      className: "font_display text-[17px] tx_ink leading-tight"
+    }, c.name), /*#__PURE__*/React.createElement("span", {
+      className: "text-[12px] tx_sub leading-tight"
+    }, p.label), /*#__PURE__*/React.createElement("div", {
+      className: "flex gap-1.5 w-full mt-1"
+    }, /*#__PURE__*/React.createElement("button", {
+      onClick: () => onSelect(c.id),
+      disabled: on,
+      "aria-label": `${c.name} 선택`,
+      className: "flex-1 main_btn py-2 text-[13.5px]"
+    }, on ? '함께하는 중' : '선택'), /*#__PURE__*/React.createElement("button", {
+      onClick: () => onEdit(c),
+      "aria-label": `${c.name} 꾸미기`,
+      className: "sub_btn px-3 py-2"
+    }, /*#__PURE__*/React.createElement(PencilLine, {
+      size: 16
+    }))));
+  }), /*#__PURE__*/React.createElement("button", {
+    onClick: onNew,
+    className: "pick_card pick_card_new p-3 flex flex-col items-center justify-center gap-2 min-h-[190px] tx_sub"
+  }, /*#__PURE__*/React.createElement(UserPlus, {
+    size: 30
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "font_display text-[16px]"
+  }, "새 비서 만들기"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] leading-tight"
+  }, "캐릭터 그림을 넣고", /*#__PURE__*/React.createElement("br", null), "이름·성격을 정해요"))), !first && /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2.5"
+  }, /*#__PURE__*/React.createElement("h3", {
+    className: "font_display text-[17px] tx_ink flex items-center gap-1.5"
+  }, /*#__PURE__*/React.createElement(Palette, {
+    size: 18,
+    className: "tx_accent"
+  }), "배경"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub leading-snug"
+  }, "배경 이미지를 여러 장 넣어 두고 골라 쓸 수 있어요. 세로로 긴 그림이 화면에 잘 맞아요."), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-3 gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => onBg(null),
+    "aria-pressed": !data.bg,
+    "aria-label": "배경 없음",
+    className: 'bg_thumb ' + (!data.bg ? 'bg_thumb_on' : '')
+  }, /*#__PURE__*/React.createElement(SceneBackdrop, {
+    bg: null,
+    images: images,
+    tone: "#ff9ab6"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "bg_thumb_label"
+  }, "배경 없음")), data.bgs.map((b, i) => /*#__PURE__*/React.createElement("div", {
+    key: b.id,
+    className: 'bg_thumb ' + (data.bg === b.id ? 'bg_thumb_on' : '')
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => onBg(b.id),
+    "aria-pressed": data.bg === b.id,
+    "aria-label": `내 배경 ${i + 1} 사용`,
+    className: "scene_bg"
+  }, /*#__PURE__*/React.createElement(SceneBackdrop, {
+    bg: b.id,
+    images: images,
+    tone: "#ff9ab6"
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onBgDelete(b.id),
+    "aria-label": `내 배경 ${i + 1} 삭제`,
+    className: "bg_thumb_del flex items-center justify-center"
+  }, /*#__PURE__*/React.createElement(X, {
+    size: 14
+  })), /*#__PURE__*/React.createElement("span", {
+    className: "bg_thumb_label pointer-events-none"
+  }, data.bg === b.id ? '사용 중' : `내 배경 ${i + 1}`))), /*#__PURE__*/React.createElement("label", {
+    htmlFor: "bg_file_input",
+    className: "bg_thumb bg_thumb_add cursor-pointer flex flex-col items-center justify-center gap-1 tx_sub text-[12.5px]"
+  }, /*#__PURE__*/React.createElement(ImagePlus, {
+    size: 24
+  }), "배경 추가", /*#__PURE__*/React.createElement("input", {
+    id: "bg_file_input",
+    type: "file",
+    accept: "image/*",
+    multiple: true,
+    className: "sr-only",
+    onChange: async e => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      for (const f of files) await pickBg(f);
+    }
+  }))), /*#__PURE__*/React.createElement(PasteBox, {
+    id: "bg_paste_box",
+    label: "복사한 배경 이미지를 여기에 붙여넣기 (길게 눌러 붙여넣기 · PC는 Ctrl+V)",
+    onImage: f => f ? pickBg(f) : setBgErr('클립보드에 이미지가 없어요. 이미지를 복사한 뒤 다시 붙여넣어 주세요.')
+  }), bgErr && /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px]",
+    style: {
+      color: '#e0465a'
+    },
+    role: "alert"
+  }, bgErr)));
+}
+
+/* 붙여넣기 이벤트에서 이미지 파일 꺼내기 (없으면 null) */
+function pastedImage(e) {
+  const cd = e.clipboardData;
+  if (!cd) return null;
+  const items = cd.items ? Array.from(cd.items) : [];
+  const it = items.find(x => x.kind === 'file' && x.type.indexOf('image/') === 0);
+  if (it) return it.getAsFile();
+  return (cd.files ? Array.from(cd.files) : []).find(f => f.type.indexOf('image/') === 0) || null;
+}
+/* 붙여넣기 칸: 폰에서는 길게 눌러 '붙여넣기', PC에서는 Ctrl+V. onImage(file 또는 null) */
+function PasteBox({
+  id,
+  label,
+  onImage
+}) {
+  return /*#__PURE__*/React.createElement("div", {
+    id: id,
+    className: "paste_box px-3 py-2.5 text-[13px]",
+    contentEditable: true,
+    suppressContentEditableWarning: true,
+    role: "textbox",
+    "aria-label": label,
+    "data-placeholder": label,
+    onPaste: e => {
+      e.preventDefault();
+      e.stopPropagation();
+      onImage(pastedImage(e));
+    },
+    onInput: e => {
+      e.currentTarget.textContent = '';
+    },
+    onDrop: e => e.preventDefault()
+  });
+}
+function Chip({
+  on,
+  onClick,
+  children
+}) {
+  return /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: onClick,
+    "aria-pressed": on,
+    className: 'px-3 py-1.5 text-[13.5px] rounded-full ' + (on ? 'bg_accent' : 'sub_btn')
+  }, children);
+}
+function CharEditor({
+  initial,
+  isNew,
+  canDelete,
+  images,
+  callName,
+  previewBg,
+  onImage,
+  onSave,
+  onCancel,
+  onDelete
+}) {
+  const [c, setC] = useState(initial);
+  const [err, setErr] = useState('');
+  const [askDelete, setAskDelete] = useState(false);
+  const p = personalityOf(c.personality);
+  const [cut, setCut] = useState(true);
+  const [tol, setTol] = useState(36);
+  const originals = useRef({});
+  /* 원본에서 캐릭터만 오려 저장 (배경 제거를 끄면 그대로 저장) */
+  const applyImage = (slot, img, useCut, t) => {
+    const url = processCharImage(img, useCut ? t : 0);
+    if (!url) {
+      setErr('배경과 캐릭터 색이 비슷해서 캐릭터까지 지워졌어요. 강도를 낮추거나 배경 지우기를 꺼 주세요.');
+      return;
+    }
+    if (!onImage(c.id, slot, url)) setErr('저장 공간이 부족해요. 더 작은 이미지를 넣거나 다른 이미지를 지워 주세요.');
+  };
+  const pickFile = async (slot, file) => {
+    if (!file) return;
+    setErr('');
+    try {
+      const img = await loadImageEl(await readFileUrl(file));
+      originals.current[slot] = img;
+      applyImage(slot, img, cut, tol);
+    } catch (e) {
+      setErr('이 파일은 이미지로 읽을 수 없어요. PNG, JPG, WebP 파일을 골라 주세요.');
+    }
+  };
+  const [target, setTarget] = useState('idle'); // 붙여넣기가 들어갈 칸
+  const live = useRef({});
+  live.current = {
+    target,
+    pickFile
+  };
+  /* 화면 어디서든 Ctrl+V 로 이미지를 붙여넣으면 선택한 칸에 넣음 */
+  useEffect(() => {
+    const h = e => {
+      const f = pastedImage(e);
+      if (f) {
+        e.preventDefault();
+        live.current.pickFile(live.current.target, f);
+      }
+    };
+    document.addEventListener('paste', h);
+    return () => document.removeEventListener('paste', h);
+  }, []);
+  const recut = (useCut, t) => {
+    setErr('');
+    Object.keys(originals.current).forEach(slot => applyImage(slot, originals.current[slot], useCut, t));
+  };
+  const ok = c.name.trim() && images[c.id + '_idle'];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-3 min-h-full"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center justify-between"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "text-[22px] tx_ink"
+  }, isNew ? '새 비서 만들기' : '비서 꾸미기'), /*#__PURE__*/React.createElement("button", {
+    onClick: onCancel,
+    "aria-label": "닫기",
+    className: "p-2 tx_sub"
+  }, /*#__PURE__*/React.createElement(X, {
+    size: 22
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex items-end gap-3"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "shrink-0"
+  }, /*#__PURE__*/React.createElement(CharFigure, {
+    char: c,
+    images: images,
+    mood: "happy",
+    pose: "wave",
+    slot: "happy",
+    size: 112
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "speech_bubble speech_bubble_left flex-1 px-3.5 py-2.5 text-[13.5px] leading-snug mb-6"
+  }, fillLine(p.lines.greet[0], callName))), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-1.5"
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "char_name_input",
+    className: "text-[13px] tx_sub"
+  }, "이름"), /*#__PURE__*/React.createElement("input", {
+    id: "char_name_input",
+    className: "field_input px-4 py-2.5 text-[15px]",
+    maxLength: 8,
+    placeholder: "이름 (최대 8자)",
+    value: c.name,
+    onChange: e => setC({
+      ...c,
+      name: e.target.value
+    })
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2.5"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub leading-snug"
+  }, "그림을 넣으면 배경을 지우고 캐릭터만 오려서 장면 위에 세워요. 기본 한 장만 넣어도 상황에 따라 몸짓과 표정 효과가 자동으로 붙고, 표정·포즈 그림을 더 넣어 두면 상황에 맞는 그림으로 알아서 바뀌어요."), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => {
+      setCut(!cut);
+      recut(!cut, tol);
+    },
+    "aria-pressed": cut,
+    className: "flex items-center gap-2.5 text-[14px] tx_ink py-1"
+  }, /*#__PURE__*/React.createElement(Wand2, {
+    size: 18,
+    className: cut ? 'tx_accent' : 'tx_sub'
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "배경 지우고 캐릭터만 남기기"), /*#__PURE__*/React.createElement("span", {
+    className: "w-11 h-6 rounded-full p-0.5 flex shrink-0",
+    style: {
+      background: cut ? 'var(--accent)' : 'var(--line)',
+      justifyContent: cut ? 'flex-end' : 'flex-start'
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "block w-5 h-5 rounded-full bg-white"
+  }))), cut && /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2.5"
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "cut_tol_input",
+    className: "text-[12.5px] tx_sub shrink-0"
+  }, "지우는 강도"), /*#__PURE__*/React.createElement("input", {
+    id: "cut_tol_input",
+    type: "range",
+    min: "8",
+    max: "90",
+    value: tol,
+    onChange: e => setTol(Number(e.target.value)),
+    onPointerUp: () => recut(true, tol),
+    onKeyUp: () => recut(true, tol),
+    className: "flex-1 accent-[#ff6f91]"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12.5px] tx_ink num_tab w-6 text-right"
+  }, tol)), /*#__PURE__*/React.createElement("p", {
+    className: "text-[11.5px] tx_sub leading-snug"
+  }, "단색이나 단순한 배경에서 잘 지워져요. 복잡한 배경 그림은 깔끔하게 안 지워지니 배경이 투명한 PNG를 넣어 주세요. 강도는 방금 넣은 그림에만 다시 적용돼요."), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-4 gap-2"
+  }, IMAGE_SLOTS.map(s => {
+    const src = images[c.id + '_' + s.id];
+    return /*#__PURE__*/React.createElement("div", {
+      key: s.id,
+      className: "flex flex-col items-center gap-1.5 text-center"
+    }, /*#__PURE__*/React.createElement("label", {
+      htmlFor: 'img_slot_' + s.id,
+      onClick: () => setTarget(s.id),
+      className: 'image_slot image_slot_checker flex items-center justify-center overflow-hidden cursor-pointer ' + (target === s.id ? 'image_slot_on' : '')
+    }, src ? /*#__PURE__*/React.createElement("img", {
+      src: src,
+      alt: `${s.label} 이미지`,
+      className: "max-h-full max-w-full object-contain"
+    }) : /*#__PURE__*/React.createElement(ImagePlus, {
+      size: 24,
+      className: "tx_sub"
+    })), /*#__PURE__*/React.createElement("input", {
+      id: 'img_slot_' + s.id,
+      type: "file",
+      accept: "image/*",
+      className: "sr-only",
+      onChange: e => {
+        pickFile(s.id, e.target.files && e.target.files[0]);
+        e.target.value = '';
+      }
+    }), /*#__PURE__*/React.createElement("span", {
+      className: "text-[13px] tx_ink leading-tight"
+    }, s.label), /*#__PURE__*/React.createElement("span", {
+      className: "text-[11px] tx_sub leading-tight"
+    }, s.hint), src && /*#__PURE__*/React.createElement("button", {
+      type: "button",
+      onClick: () => onImage(c.id, s.id, null),
+      className: "text-[12px] tx_sub underline"
+    }, "지우기"));
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-1.5"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-1.5 flex-wrap"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[12.5px] tx_sub"
+  }, "붙여넣을 칸"), IMAGE_SLOTS.map(sl => /*#__PURE__*/React.createElement(Chip, {
+    key: sl.id,
+    on: target === sl.id,
+    onClick: () => setTarget(sl.id)
+  }, sl.label))), /*#__PURE__*/React.createElement(PasteBox, {
+    id: "char_paste_box",
+    label: `복사한 그림을 여기에 붙여넣기 → '${IMAGE_SLOTS.find(x => x.id === target).label}' 칸 (길게 눌러 붙여넣기 · PC는 Ctrl+V)`,
+    onImage: f => f ? pickFile(target, f) : setErr('클립보드에 이미지가 없어요. 이미지를 복사한 뒤 다시 붙여넣어 주세요.')
+  })), err && /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px]",
+    style: {
+      color: '#e0465a'
+    },
+    role: "alert"
+  }, err)), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2.5"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_sub"
+  }, "화면에 보여 주는 방식"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-1.5"
+  }, /*#__PURE__*/React.createElement(Chip, {
+    on: isBust(c),
+    onClick: () => setC({
+      ...c,
+      view: 'bust'
+    })
+  }, "상반신 크게"), /*#__PURE__*/React.createElement(Chip, {
+    on: !isBust(c),
+    onClick: () => setC({
+      ...c,
+      view: 'full'
+    })
+  }, "전신")), isBust(c) && /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2.5"
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "char_zoom_input",
+    className: "text-[12.5px] tx_sub shrink-0"
+  }, "확대"), /*#__PURE__*/React.createElement("input", {
+    id: "char_zoom_input",
+    type: "range",
+    min: "1.2",
+    max: "3",
+    step: "0.1",
+    value: zoomOf(c),
+    onChange: e => setC({
+      ...c,
+      zoom: Number(e.target.value)
+    }),
+    className: "flex-1 accent-[#ff6f91]"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12.5px] tx_ink num_tab w-8 text-right"
+  }, zoomOf(c).toFixed(1), "배")), isBust(c) && /*#__PURE__*/React.createElement("div", {
+    className: "flex items-center gap-2.5"
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "char_drop_input",
+    className: "text-[12.5px] tx_sub shrink-0"
+  }, "위아래"), /*#__PURE__*/React.createElement("input", {
+    id: "char_drop_input",
+    type: "range",
+    min: "-30",
+    max: "120",
+    step: "2",
+    value: dropOf(c),
+    onChange: e => setC({
+      ...c,
+      offY: Number(e.target.value)
+    }),
+    className: "flex-1 accent-[#ff6f91]"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12.5px] tx_ink num_tab w-8 text-right"
+  }, dropOf(c))), /*#__PURE__*/React.createElement("div", {
+    className: "char_scene h-[168px] flex justify-center",
+    style: {
+      alignItems: isBust(c) ? 'flex-start' : 'flex-end'
+    },
+    "aria-label": "화면 미리보기"
+  }, /*#__PURE__*/React.createElement(SceneBackdrop, {
+    bg: previewBg,
+    images: images,
+    tone: "#ff9ab6"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "girl_holder girl_anim_breathe",
+    style: {
+      marginTop: dropOf(c) * 0.55
+    }
+  }, /*#__PURE__*/React.createElement(CharFigure, {
+    char: c,
+    images: images,
+    slot: "idle",
+    size: isBust(c) ? 132 * zoomOf(c) : 118,
+    free: isBust(c)
+  }))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[11.5px] tx_sub leading-snug"
+  }, "상반신 크게는 그림 위쪽을 키워서 보여 줘요. 알림 등장 화면에서는 전신이 나와요.")), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_sub"
+  }, "성격 (말투와 터치 반응이 달라져요)"), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-2 gap-1.5"
+  }, PERSONALITIES.map(o => /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    key: o.id,
+    onClick: () => setC({
+      ...c,
+      personality: o.id
+    }),
+    "aria-pressed": c.personality === o.id,
+    className: 'px-3 py-2 text-left rounded-[14px] ' + (c.personality === o.id ? 'bg_accent' : 'sub_btn')
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block font_display text-[15px] leading-tight"
+  }, o.label), /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11.5px] leading-tight opacity-80"
+  }, o.desc))))), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: onCancel,
+    className: "flex-1 sub_btn py-3 text-[15px]"
+  }, "취소"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSave({
+      ...c,
+      name: c.name.trim()
+    }),
+    disabled: !ok,
+    className: "flex-[2] main_btn py-3 text-[16px]"
+  }, "저장")), !ok && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub text-center"
+  }, "기본 이미지를 한 장 넣으면 저장할 수 있어요."), !isNew && canDelete && (!askDelete ? /*#__PURE__*/React.createElement("button", {
+    onClick: () => setAskDelete(true),
+    className: "text-[13px] tx_sub py-1 flex items-center justify-center gap-1.5"
+  }, /*#__PURE__*/React.createElement(Trash2, {
+    size: 14
+  }), "이 비서 삭제") : /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[14px] tx_ink"
+  }, c.name, "을(를) 삭제할까요? 넣어 둔 이미지도 함께 지워져요."), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => setAskDelete(false),
+    className: "flex-1 sub_btn py-2.5 text-[14px]"
+  }, "취소"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onDelete(c.id),
+    className: "flex-1 main_btn py-2.5 text-[14px]"
+  }, "삭제")))));
+}
+function SettingsView({
+  data,
+  perm,
+  onCallName,
+  onToggleSound,
+  onToggleNotif,
+  onTestAlarm,
+  onReset
+}) {
+  const [call, setCall] = useState(data.callName);
+  const [askReset, setAskReset] = useState(false);
+  const permText = {
+    granted: '허용됨',
+    denied: '차단됨 (브라우저 설정에서 변경)',
+    default: '아직 요청 전',
+    unsupported: '이 환경에서는 지원되지 않음'
+  }[perm];
+  const Switch = ({
+    on
+  }) => /*#__PURE__*/React.createElement("span", {
+    className: "w-11 h-6 rounded-full p-0.5 flex shrink-0",
+    style: {
+      background: on ? 'var(--accent)' : 'var(--line)',
+      justifyContent: on ? 'flex-end' : 'flex-start'
+    }
+  }, /*#__PURE__*/React.createElement("i", {
+    className: "block w-5 h-5 rounded-full bg-white"
+  }));
+  return /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-3 min-h-full"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "text-[22px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(Settings, {
+    size: 22,
+    className: "tx_accent"
+  }), "설정"), /*#__PURE__*/React.createElement("form", {
+    className: "soft_card p-3 flex flex-col gap-2",
+    onSubmit: e => {
+      e.preventDefault();
+      if (call.trim()) onCallName(call.trim());
+    }
+  }, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "call_name_input",
+    className: "text-[13px] tx_sub"
+  }, "비서가 나를 부르는 호칭"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("input", {
+    id: "call_name_input",
+    className: "field_input flex-1 px-4 py-2.5 text-[15px]",
+    maxLength: 8,
+    value: call,
+    onChange: e => setCall(e.target.value)
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    disabled: !call.trim() || call.trim() === data.callName,
+    className: "main_btn px-4 text-[14px] shrink-0"
+  }, "저장")), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-wrap gap-1.5"
+  }, ['대표님', '선배', '주인님', '팀장님', '오빠', '언니'].map(n => /*#__PURE__*/React.createElement(Chip, {
+    key: n,
+    on: data.callName === n,
+    onClick: () => {
+      setCall(n);
+      onCallName(n);
+    }
+  }, n)))), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-1"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: onToggleSound,
+    "aria-pressed": data.settings.sound,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, data.settings.sound ? /*#__PURE__*/React.createElement(Volume2, {
+    size: 20,
+    className: "tx_accent"
+  }) : /*#__PURE__*/React.createElement(VolumeX, {
+    size: 20,
+    className: "tx_sub"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "효과음 · 알림음"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.sound
+  })), NATIVE ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    onClick: () => {
+      try {
+        NATIVE.openAlarmSettings();
+      } catch (e) {/* 무시 */}
+    },
+    className: "flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, /*#__PURE__*/React.createElement(Bell, {
+    size: 20,
+    className: "tx_accent"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "폰 알림 권한 설정 열기"), /*#__PURE__*/React.createElement(ChevronRight, {
+    size: 18,
+    className: "tx_sub"
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "앱을 닫아 두거나 화면이 꺼져 있어도 일정 시각에 화면이 켜지며 알려 드려요. 알림이 안 오면 여기서 알림과 '전체 화면 알림', '알람 및 리마인더' 권한을 켜 주세요.")) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    onClick: onToggleNotif,
+    "aria-pressed": data.settings.notif,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, data.settings.notif ? /*#__PURE__*/React.createElement(Bell, {
+    size: 20,
+    className: "tx_accent"
+  }) : /*#__PURE__*/React.createElement(BellOff, {
+    size: 20,
+    className: "tx_sub"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "브라우저 알림"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.notif
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "알림 권한: ", permText, ". 이 화면을 열어 둔 동안에는 권한이 없어도 등장 알림이 떠요."))), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: onTestAlarm,
+    className: "main_btn py-3 text-[15px] flex items-center justify-center gap-1.5"
+  }, /*#__PURE__*/React.createElement(Sparkles, {
+    size: 17
+  }), "알림 등장 미리 보기"), !NATIVE && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "웹 테스트 버전은 화면을 열어 둔 동안에만 알려요. 꺼진 폰 화면을 켜서 등장하는 알림은 설치형 앱에서 됩니다.")), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3"
+  }, !askReset ? /*#__PURE__*/React.createElement("button", {
+    onClick: () => setAskReset(true),
+    className: "w-full flex items-center justify-center gap-2 text-[14px] tx_sub py-1.5"
+  }, /*#__PURE__*/React.createElement(RotateCcw, {
+    size: 16
+  }), "전체 초기화") : /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-2.5"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[14px] tx_ink leading-snug"
+  }, "만든 비서, 넣은 이미지, 모든 일정이 지워져요. 되돌릴 수 없어요."), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => setAskReset(false),
+    className: "flex-1 sub_btn py-2.5 text-[14px]"
+  }, "취소"), /*#__PURE__*/React.createElement("button", {
+    onClick: onReset,
+    className: "flex-1 main_btn py-2.5 text-[14px]"
+  }, "초기화")))));
+}
+
+/* AI 대화: 비서 성격 그대로 답하고, 말로 일정을 추가·확인·완료할 수 있음 */
+function ChatView({
+  data,
+  char,
+  images,
+  reaction,
+  ai,
+  busy,
+  draft,
+  onSend,
+  onClear
+}) {
+  const [text, setText] = useState('');
+  const endRef = useRef(null);
+  useEffect(() => {
+    try {
+      endRef.current && endRef.current.scrollIntoView({
+        block: 'end'
+      });
+    } catch (e) {/* 무시 */}
+  }, [data.chat.length, draft, busy]);
+  const send = e => {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t || busy || ai !== 'ready') return;
+    setText('');
+    onSend(t);
+  };
+  const tips = ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col gap-2.5 h-full min-h-0"
+  }, /*#__PURE__*/React.createElement("section", {
+    className: 'char_scene shrink-0 h-[176px] flex justify-center ' + (isBust(char) ? 'items-start pt-1.5' : 'items-end'),
+    "aria-label": `${char.name}와 대화`
+  }, /*#__PURE__*/React.createElement(SceneBackdrop, {
+    bg: data.bg,
+    images: images,
+    tone: sceneTone(char)
+  }), /*#__PURE__*/React.createElement("span", {
+    className: 'girl_holder ' + (busy ? 'girl_anim_breathe' : animOf(reaction)),
+    style: {
+      marginBottom: isBust(char) ? 0 : -34,
+      marginTop: dropOf(char) * 0.6
+    }
+  }, /*#__PURE__*/React.createElement(CharFigure, {
+    char: char,
+    images: images,
+    slot: busy ? 'idle' : slotOfMood(reaction),
+    size: 150 * (isBust(char) ? zoomOf(char) * 1.15 : 1),
+    free: isBust(char)
+  }), /*#__PURE__*/React.createElement(MoodFx, {
+    mood: busy ? 'thinking' : reaction ? reaction.mood : null
+  })), data.chat.length > 0 && /*#__PURE__*/React.createElement("button", {
+    onClick: onClear,
+    className: "scene_hint absolute right-3 top-3 px-2.5 py-1 text-[12px]"
+  }, "대화 지우기")), /*#__PURE__*/React.createElement("div", {
+    className: "flex-1 min-h-0 overflow-y-auto thin_scroll flex flex-col gap-2 px-0.5",
+    role: "log",
+    "aria-live": "polite"
+  }, ai === 'none' && /*#__PURE__*/React.createElement("p", {
+    className: "soft_card p-3 text-[13.5px] tx_sub leading-snug"
+  }, NATIVE ? '설치형 앱의 AI 대화는 폰 안에서 돌아가는 AI로 연결할 예정이에요. 이번 버전에는 아직 들어 있지 않아요.' : '이 화면에서는 AI 대화를 쓸 수 없어요. Claude에 로그인한 상태로 이 페이지를 열고, 처음 한 번 사용 동의를 하면 대화할 수 있어요.'), ai === 'loading' && /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_sub text-center py-2"
+  }, "대화 준비 중…"), data.chat.length === 0 && ai === 'ready' && /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col items-start gap-1.5"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "chat_bubble chat_bubble_ai px-3.5 py-2.5 text-[14.5px] leading-snug"
+  }, fillLine(personalityOf(char.personality).lines.greet[1], data.callName)), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-wrap gap-1.5"
+  }, tips.map(t => /*#__PURE__*/React.createElement("button", {
+    key: t,
+    onClick: () => onSend(t),
+    disabled: busy,
+    className: "sub_btn px-3 py-1.5 text-[13px] rounded-full"
+  }, t)))), data.chat.map((m, i) => /*#__PURE__*/React.createElement("p", {
+    key: i,
+    className: 'chat_bubble px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap ' + (m.role === 'user' ? 'chat_bubble_me self-end' : 'chat_bubble_ai self-start')
+  }, m.content)), busy && /*#__PURE__*/React.createElement("p", {
+    className: "chat_bubble chat_bubble_ai self-start px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap"
+  }, draft || '생각하는 중…'), /*#__PURE__*/React.createElement("span", {
+    ref: endRef
+  })), /*#__PURE__*/React.createElement("form", {
+    onSubmit: send,
+    className: "flex gap-2 shrink-0"
+  }, /*#__PURE__*/React.createElement("input", {
+    id: "chat_input",
+    className: "field_input flex-1 px-4 py-3 text-[15px]",
+    placeholder: ai === 'ready' ? `${char.name}에게 말 걸기` : 'AI 대화를 쓸 수 없어요',
+    maxLength: 300,
+    value: text,
+    onChange: e => setText(e.target.value),
+    disabled: ai !== 'ready',
+    "aria-label": "메시지",
+    autoComplete: "off"
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    disabled: !text.trim() || busy || ai !== 'ready',
+    "aria-label": "보내기",
+    className: "main_btn w-12 flex items-center justify-center shrink-0"
+  }, /*#__PURE__*/React.createElement(Send, {
+    size: 19
+  }))));
+}
+
+/* =========================== 앱 본체 =========================== */
+function App() {
+  const [data, setData] = useState(loadData);
+  const dataRef = useRef(data);
+  const [images, setImages] = useState(loadImages);
+  const [now, setNow] = useState(Date.now());
+  const [view, setView] = useState('home');
+  const [speech, setSpeech] = useState({
+    text: '',
+    kind: 'idle',
+    until: 0
+  });
+  const speechRef = useRef(speech);
+  const [reaction, setReaction] = useState(null);
+  const reactionTimer = useRef(null);
+  const [alarm, setAlarm] = useState(null);
+  const alarmRef = useRef(null);
+  const alarmQueue = useRef([]);
+  const [toast, setToast] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [perm, setPerm] = useState(notifPermission);
+  const [ai, setAi] = useState('loading'); // loading | ready | none
+  const sampleRef = useRef(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [draft, setDraft] = useState('');
+  const soundRef = useRef(data.settings.sound);
+  soundRef.current = data.settings.sound;
+  const {
+    unlock,
+    beep
+  } = useBeeper(soundRef);
+  useEffect(() => {
+    if (NATIVE) {
+      unlock();
+      syncNativeAlarms(dataRef.current);
+    }
+  }, []); // 앱에서는 터치 없이도 알림음이 나도록 미리 준비
+
+  /* 상태 갱신 + localStorage 자동 저장 */
+  const update = useCallback(fn => {
+    const prev = dataRef.current,
+      next = fn(prev);
+    if (next === prev) return prev;
+    dataRef.current = next;
+    setData(next);
+    saveData(next);
+    return next;
+  }, []);
+  const say = useCallback((text, ms = 5000, kind = 'talk') => {
+    const s = {
+      text,
+      kind,
+      until: Date.now() + ms
+    };
+    speechRef.current = s;
+    setSpeech(s);
+  }, []);
+  const react = useCallback((r, ms = 2200) => {
+    clearTimeout(reactionTimer.current);
+    setReaction(r);
+    reactionTimer.current = setTimeout(() => setReaction(null), ms);
+  }, []);
+  const activeOf = d => d.chars.find(c => c.id === d.activeId) || null;
+  const line = (kind, task, m) => {
+    const d = dataRef.current,
+      c = activeOf(d);
+    return c ? fillLine(pick(personalityOf(c.personality).lines[kind]), d.callName, task, m) : '';
+  };
+
+  /* 등장 알림 열기 (이미 떠 있으면 대기열에 넣었다가 차례로 보여 줌) */
+  const openAlarm = useCallback((kind, task, m) => {
+    const d = dataRef.current,
+      c = activeOf(d);
+    if (!c) return;
+    const a = {
+      id: Date.now() + Math.random(),
+      kind,
+      task,
+      m,
+      text: line(kind, task, m)
+    };
+    if (d.settings.notif) pushNotification(`${c.name}의 알림`, a.text);
+    if (alarmRef.current) {
+      alarmQueue.current.push(a);
+      return;
+    }
+    alarmRef.current = a;
+    setAlarm(a);
+  }, []);
+  const completeTask = id => {
+    const task = dataRef.current.tasks.find(t => t.id === id);
+    if (!task || task.done) return;
+    update(p => ({
+      ...p,
+      tasks: p.tasks.map(t => t.id === id ? {
+        ...t,
+        done: true,
+        snoozeUntil: null
+      } : t)
+    }));
+    say(line('praise', task), 7000);
+    react({
+      kind: 'joy',
+      mood: 'happy',
+      pose: 'cheer'
+    }, 3200);
+    beep('joy');
+    setView('home');
+  };
+  const closeAlarm = action => {
+    const a = alarmRef.current;
+    if (!a) return;
+    if (action === 'done' && a.task.id) completeTask(a.task.id);
+    if (action === 'snooze' && a.task.id) {
+      update(p => ({
+        ...p,
+        tasks: p.tasks.map(t => t.id === a.task.id ? {
+          ...t,
+          snoozeUntil: Date.now() + SNOOZE_MS
+        } : t)
+      }));
+      say('5분 뒤에 다시 알려 드릴게요.', 5000);
+    }
+    if (action === 'ok') say(a.text, 8000, 'alert');
+    const next = alarmQueue.current.shift() || null;
+    alarmRef.current = next;
+    setAlarm(next);
+  };
+  /* 등장 알림이 떠 있는 동안 알림음을 반복 (최대 10회) */
+  useEffect(() => {
+    if (!alarm) return;
+    let n = 0;
+    beep('alarm');
+    const id = setInterval(() => {
+      if (++n >= 10) clearInterval(id);else beep('alarm');
+    }, 2600);
+    return () => clearInterval(id);
+  }, [alarm && alarm.id]);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 12000);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  /* 가만히 있을 때: 시간대와 일정 상태를 보고 대사·표정·몸짓을 알아서 고름 */
+  const idleAct = t => {
+    const d = dataRef.current,
+      hr = new Date(t).getHours(),
+      today = dateKey(new Date(t));
+    const open = d.tasks.filter(x => !x.done),
+      late = open.filter(x => x.missed);
+    const next = open.filter(x => dueTs(x) > t).sort((a, b) => dueTs(a) - dueTs(b))[0];
+    const todays = d.tasks.filter(x => x.date === today);
+    const roll = Math.random(),
+      cand = [];
+    if (next && dueTs(next) - t <= 30 * MIN) cand.push(['near', 'surprised', 'idle', next, Math.max(1, Math.ceil((dueTs(next) - t) / MIN))]);
+    if (late.length) cand.push(['missed', 'worried', 'idle', late[0]]);
+    if (todays.length && todays.every(x => x.done)) cand.push(['clear', 'happy', 'idle']);
+    if (hr >= 5 && hr < 10) cand.push(['morning', 'happy', 'wave']);
+    if (hr >= 12 && hr < 13) cand.push(['lunch', 'happy', 'idle']);
+    if (hr >= 23 || hr < 5) cand.push(['night', 'sleepy', 'idle']);
+    const c = cand.length && roll < 0.7 ? cand[Math.floor(Math.random() * cand.length)] : ['greet', roll > 0.85 ? 'happy' : 'normal', 'idle'];
+    say(line(c[0], c[3], c[4]), 10000, 'idle');
+    if (c[1] !== 'normal') react({
+      kind: 'idle',
+      mood: c[1],
+      pose: c[2]
+    }, 6000);
+  };
+
+  /* 1초 주기 루프: 시계, 일정 감시, 혼잣말 */
+  useEffect(() => {
+    const tick = () => {
+      const t = Date.now();
+      setNow(t);
+      const d = dataRef.current;
+      if (!activeOf(d)) return;
+      const alerts = [];
+      update(prev => {
+        let touched = false;
+        const tasks = prev.tasks.map(task => {
+          if (task.done) return task;
+          const due = dueTs(task),
+            diff = due - t;
+          if (task.snoozeUntil) {
+            if (t < task.snoozeUntil) return task;
+            touched = true;
+            alerts.push(['now', task]);
+            return {
+              ...task,
+              snoozeUntil: null,
+              lastRing: t
+            };
+          }
+          if (!task.missed && t - Math.max(due, task.lastRing || 0) >= MISS_MS) {
+            touched = true;
+            alerts.push(['missed', task]);
+            return {
+              ...task,
+              missed: true,
+              n5: true,
+              n0: true
+            };
+          }
+          if (diff <= 0 && !task.n0) {
+            touched = true;
+            alerts.push(['now', task]);
+            return {
+              ...task,
+              n0: true,
+              n5: true,
+              lastRing: t
+            };
+          }
+          if (diff > 0 && diff <= SOON_MS && !task.n5) {
+            touched = true;
+            alerts.push(['soon', task, Math.max(1, Math.ceil(diff / MIN))]);
+            return {
+              ...task,
+              n5: true
+            };
+          }
+          return task;
+        });
+        return touched ? {
+          ...prev,
+          tasks
+        } : prev;
+      });
+      alerts.forEach(([kind, task, m]) => {
+        if (kind !== 'missed') {
+          openAlarm(kind, task, m);
+          return;
+        }
+        const text = line('missed', task);
+        say(text, 12000, 'alert');
+        react({
+          kind: 'sad',
+          mood: 'worried',
+          pose: 'idle'
+        }, 5000);
+        beep('sad');
+        setToast({
+          id: Date.now(),
+          text: `놓침 · ${task.time} ${task.title}`
+        });
+        if (dataRef.current.settings.notif) pushNotification(`${activeOf(dataRef.current).name}의 알림`, text);
+      });
+      if (Date.now() > speechRef.current.until && !alarmRef.current) idleAct(t);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  /* ---------- 터치 반응 ---------- */
+  const char = activeOf(data);
+  const onPoke = () => {
+    const p = personalityOf(char.personality);
+    react({
+      kind: 'poke',
+      mood: p.pokeMood,
+      pose: 'idle'
+    }, 1600);
+    say(line('poke'), 4000);
+    beep('poke');
+  };
+  const onPat = () => {
+    const p = personalityOf(char.personality);
+    react({
+      kind: 'pat',
+      mood: p.patMood,
+      pose: 'shy'
+    }, 2600);
+    say(line('pat'), 4500);
+    beep('pat');
+  };
+
+  /* ---------- 일정 관리 ---------- */
+  const addTask = ({
+    title,
+    time,
+    priority,
+    tomorrow,
+    date: picked
+  }) => {
+    const n = new Date();
+    let date = picked || dateKey(n);
+    if (!picked && (tomorrow || new Date(`${date}T${time}:00`).getTime() <= n.getTime())) {
+      const tm = new Date(n);
+      tm.setDate(tm.getDate() + 1);
+      date = dateKey(tm);
+    }
+    const task = {
+      id: 't' + Date.now() + Math.floor(Math.random() * 1000),
+      title,
+      time,
+      priority,
+      date,
+      done: false,
+      missed: false,
+      n5: false,
+      n0: false
+    };
+    update(p => ({
+      ...p,
+      tasks: [...p.tasks, task]
+    }));
+    beep('tap');
+    return task;
+  };
+  const toggleTask = id => {
+    const task = dataRef.current.tasks.find(t => t.id === id);
+    if (!task) return;
+    if (task.done) update(p => ({
+      ...p,
+      tasks: p.tasks.map(t => t.id === id ? {
+        ...t,
+        done: false
+      } : t)
+    }));else completeTask(id);
+  };
+  const deleteTask = id => update(p => ({
+    ...p,
+    tasks: p.tasks.filter(t => t.id !== id)
+  }));
+
+  /* ---------- 캐릭터 ---------- */
+  const greet = () => setTimeout(() => {
+    say(line('greet'), 7000);
+    react({
+      kind: 'joy',
+      mood: 'happy',
+      pose: 'wave'
+    }, 2600);
+    beep('joy');
+  }, 50);
+  const selectChar = id => {
+    update(p => ({
+      ...p,
+      activeId: id
+    }));
+    setView('home');
+    greet();
+  };
+  const setImage = (charId, slot, url) => {
+    if (!storeImage(charId + '_' + slot, url)) return false;
+    setImages(m => {
+      const n = {
+        ...m
+      };
+      if (url) n[charId + '_' + slot] = url;else delete n[charId + '_' + slot];
+      return n;
+    });
+    return true;
+  };
+  /* 배경: 넣은 이미지를 목록에 추가하고 바로 적용 / 삭제 */
+  const addBg = url => {
+    const id = 'b' + Date.now() + Math.floor(Math.random() * 1000);
+    if (!setImage('bg', id, url)) return false;
+    update(p => ({
+      ...p,
+      bgs: [...p.bgs, {
+        id
+      }],
+      bg: id
+    }));
+    return true;
+  };
+  const deleteBg = id => {
+    setImage('bg', id, null);
+    update(p => ({
+      ...p,
+      bgs: p.bgs.filter(b => b.id !== id),
+      bg: p.bg === id ? null : p.bg
+    }));
+  };
+  const dropImages = charId => IMAGE_SLOTS.forEach(s => setImage(charId, s.id, null));
+  const newChar = () => setEditing({
+    isNew: true,
+    char: {
+      id: 'c' + Date.now(),
+      name: '',
+      kind: 'image',
+      personality: 'sweet'
+    }
+  });
+  const saveChar = c => {
+    const first = !activeOf(dataRef.current);
+    update(p => ({
+      ...p,
+      chars: p.chars.some(x => x.id === c.id) ? p.chars.map(x => x.id === c.id ? c : x) : [...p.chars, c],
+      activeId: p.activeId || c.id
+    }));
+    setEditing(null);
+    if (first) {
+      setView('home');
+      greet();
+    }
+  };
+  const cancelEdit = () => {
+    if (editing && editing.isNew) dropImages(editing.char.id);
+    setEditing(null);
+  };
+  const deleteChar = id => {
+    dropImages(id);
+    update(p => {
+      const chars = p.chars.filter(x => x.id !== id);
+      return {
+        ...p,
+        chars,
+        activeId: p.activeId === id ? chars[0] ? chars[0].id : null : p.activeId
+      };
+    });
+    setEditing(null);
+  };
+
+  /* ---------- AI 대화 (Claude에게 물어 비서 말투로 답함) ---------- */
+  useEffect(() => {
+    let alive = true;
+    try {
+      if (window.claude && window.claude.use) window.claude.use('sample').then(fn => {
+        if (alive) {
+          sampleRef.current = fn;
+          setAi(fn ? 'ready' : 'none');
+        }
+      }, () => alive && setAi('none'));else setAi('none');
+    } catch (e) {
+      setAi('none');
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const MOODS = ['normal', 'happy', 'shy', 'pout', 'worried', 'surprised'];
+  const stripMood = t => {
+    const m = /^\s*\[(\w+)\]\s*/.exec(t || '');
+    return m ? {
+      mood: MOODS.indexOf(m[1]) >= 0 ? m[1] : 'normal',
+      text: t.slice(m[0].length)
+    } : {
+      mood: 'normal',
+      text: (t || '').replace(/^\s*\[\w*$/, '')
+    };
+  };
+  const taskLine = t => `${t.date} ${t.time} ${t.title} (${t.done ? '완료' : t.missed ? '놓침' : '예정'})`;
+  const sendChat = async text => {
+    const d = dataRef.current,
+      c = activeOf(d),
+      sample = sampleRef.current;
+    if (!c || !sample || chatBusy) return;
+    const p = personalityOf(c.personality),
+      nowD = new Date();
+    const hist = [...(d.chat || []), {
+      role: 'user',
+      content: text
+    }].slice(-30);
+    update(prev => ({
+      ...prev,
+      chat: hist
+    }));
+    setChatBusy(true);
+    setDraft('');
+    const rules = [`너는 '${c.name}'라는 이름의 개인 비서 캐릭터다. 성격은 '${p.label}'(${p.desc})이고 사용자를 '${d.callName}'(이)라고 부른다.`, `말투 예시: ${p.lines.greet.concat(p.lines.praise).map(x => fillLine(x, d.callName, {
+      title: '회의',
+      time: '15:00'
+    })).join(' / ')}`, '규칙: 한국어로 1~3문장만, 위 말투를 끝까지 유지한다. 답변 맨 앞에 표정 태그 [normal] [happy] [shy] [pout] [worried] [surprised] 중 하나를 꼭 붙인다.', '일정을 추가·확인·완료해 달라는 말에는 반드시 도구를 써서 실제로 처리한 뒤 결과를 말한다. 시각이 분명하지 않으면 도구를 쓰지 말고 몇 시인지 되묻는다. 시각은 24시간제 HH:MM, 날짜는 YYYY-MM-DD로 넘긴다(내일·모레·다음 주 같은 말은 아래 지금 날짜를 기준으로 계산).', '일정과 무관한 잡담, 고민 상담, 간단한 질문에도 비서로서 성의 있게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 비서 일로 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`].join('\n');
+    let msgs = hist.slice(-12).map(m => ({
+      role: m.role,
+      content: m.content
+    }));
+    while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+    msgs[0] = {
+      role: 'user',
+      content: rules + '\n\n[여기부터 대화]\n' + msgs[0].content
+    };
+    const tools = [{
+      name: 'add_schedule',
+      description: '일정을 추가한다. 날짜는 date에 YYYY-MM-DD로 넘긴다. date를 생략하면 오늘이고, 오늘 이미 지난 시각이면 내일로 등록된다.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string'
+          },
+          time: {
+            type: 'string',
+            description: '24시간제 HH:MM'
+          },
+          priority: {
+            type: 'string',
+            enum: ['low', 'mid', 'high']
+          },
+          date: {
+            type: 'string',
+            description: '일정 날짜 YYYY-MM-DD. 오늘이면 생략 가능'
+          }
+        },
+        required: ['title', 'time']
+      },
+      execute: inp => {
+        const time = String(inp.time || '').trim(),
+          title = String(inp.title || '').trim().slice(0, 24);
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !title) throw new Error('title과 HH:MM 형식의 time이 필요합니다');
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(String(inp.date || '')) ? inp.date : null;
+        if (date && new Date(`${date}T${time}:00`).getTime() <= Date.now()) throw new Error('이미 지난 날짜·시각입니다');
+        const t = addTask({
+          title,
+          time,
+          date,
+          priority: ['low', 'mid', 'high'].indexOf(inp.priority) >= 0 ? inp.priority : 'mid'
+        });
+        return {
+          ok: true,
+          date: t.date,
+          time: t.time,
+          title: t.title
+        };
+      }
+    }, {
+      name: 'list_schedules',
+      description: '등록된 일정 목록을 가져온다.',
+      inputSchema: {
+        type: 'object',
+        properties: {}
+      },
+      execute: () => dataRef.current.tasks.map(taskLine)
+    }, {
+      name: 'complete_schedule',
+      description: '제목이 일치하는 미완료 일정을 완료 처리한다.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string'
+          }
+        },
+        required: ['title']
+      },
+      execute: inp => {
+        const key = String(inp.title || '').trim();
+        const t = dataRef.current.tasks.find(x => !x.done && key && (x.title.indexOf(key) >= 0 || key.indexOf(x.title) >= 0));
+        if (!t) throw new Error('해당하는 미완료 일정이 없습니다');
+        update(prev => ({
+          ...prev,
+          tasks: prev.tasks.map(x => x.id === t.id ? {
+            ...x,
+            done: true,
+            snoozeUntil: null
+          } : x)
+        }));
+        return {
+          ok: true,
+          title: t.title,
+          time: t.time
+        };
+      }
+    }];
+    let answer = '';
+    try {
+      const res = await sample(msgs, {
+        cache: false,
+        modelTier: 'quick',
+        tools,
+        onText: ({
+          text: whole
+        }) => setDraft(stripMood(whole).text)
+      });
+      answer = res && res.text ? res.text : '';
+    } catch (e) {
+      if (e && e.code === 'not_granted') {
+        setAi('none');
+        answer = '[worried] AI 대화 사용 동의가 없어서 답할 수 없어요.';
+      } else if (e && e.code === 'rate_limited') answer = '[worried] 지금은 대화 요청이 많아요. 잠시 뒤에 다시 말을 걸어 주세요.';else answer = e && e.text || '[worried] 답을 가져오지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
+    }
+    const out = stripMood(answer);
+    update(prev => ({
+      ...prev,
+      chat: [...(prev.chat || []), {
+        role: 'assistant',
+        content: out.text || '…'
+      }].slice(-30)
+    }));
+    react({
+      kind: 'talk',
+      mood: out.mood,
+      pose: out.mood === 'happy' ? 'wave' : out.mood === 'shy' ? 'shy' : 'idle'
+    }, 6000);
+    setChatBusy(false);
+    setDraft('');
+  };
+
+  /* ---------- 설정 ---------- */
+  const toggleNotif = async () => {
+    if (dataRef.current.settings.notif) {
+      update(p => ({
+        ...p,
+        settings: {
+          ...p.settings,
+          notif: false
+        }
+      }));
+      return;
+    }
+    let result = notifPermission();
+    try {
+      if (result === 'default') result = await Notification.requestPermission();
+    } catch (e) {
+      result = 'unsupported';
+    }
+    setPerm(result);
+    update(p => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        notif: result === 'granted'
+      }
+    }));
+    if (result !== 'granted') {
+      say('이 환경에서는 브라우저 알림을 켤 수 없어요. 화면의 등장 알림으로 알려 드릴게요!', 6000);
+      setView('home');
+    }
+  };
+  const testAlarm = () => openAlarm('now', {
+    id: null,
+    title: '테스트 일정',
+    time: `${pad2(new Date().getHours())}:${pad2(new Date().getMinutes())}`
+  });
+  const reset = () => {
+    try {
+      if (NATIVE) NATIVE.clearImages();
+    } catch (e) {/* 무시 */}
+    try {
+      Object.keys(localStorage).filter(k => k === STORAGE_KEY || k.indexOf(IMAGE_KEY) === 0).forEach(k => localStorage.removeItem(k));
+    } catch (e) {/* 무시 */}
+    const f = freshData();
+    dataRef.current = f;
+    setData(f);
+    setImages({});
+    setView('home');
+    setToast(null);
+    setEditing(null);
+  };
+  const tabs = [{
+    id: 'home',
+    label: '홈',
+    icon: Home
+  }, {
+    id: 'chat',
+    label: '대화',
+    icon: MessageCircle
+  }, {
+    id: 'schedule',
+    label: '스케줄',
+    icon: CalendarClock
+  }, {
+    id: 'chars',
+    label: '캐릭터',
+    icon: Users
+  }, {
+    id: 'settings',
+    label: '설정',
+    icon: Settings
+  }];
+  const pendingCount = data.tasks.filter(t => !t.done).length;
+  const clock = new Date(now);
+  const showChrome = char && !editing;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "h-full flex justify-center",
+    onPointerDown: unlock
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "w-full max-w-[430px] h-full flex flex-col relative"
+  }, toast && char && /*#__PURE__*/React.createElement("button", {
+    key: toast.id,
+    onClick: () => {
+      setToast(null);
+      setView('schedule');
+    },
+    className: "toast_bar absolute top-3 inset-x-4 z-20 bg_accent px-4 py-3 text-[14px] flex items-center gap-2.5 text-left",
+    role: "alert"
+  }, /*#__PURE__*/React.createElement(AlertTriangle, {
+    size: 18,
+    className: "shrink-0"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 truncate"
+  }, toast.text), /*#__PURE__*/React.createElement(X, {
+    size: 18,
+    className: "shrink-0"
+  })), showChrome && /*#__PURE__*/React.createElement("header", {
+    className: "px-4 pt-4 pb-1 flex items-center gap-3"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex-1 min-w-0"
+  }, /*#__PURE__*/React.createElement("h1", {
+    className: "text-[22px] tx_ink leading-tight truncate"
+  }, char.name), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub leading-tight"
+  }, personalityOf(char.personality).label, " 비서 · ", data.callName, " 담당")), /*#__PURE__*/React.createElement("span", {
+    className: "font_display text-[22px] tx_ink num_tab shrink-0"
+  }, pad2(clock.getHours()), ":", pad2(clock.getMinutes()))), /*#__PURE__*/React.createElement("main", {
+    className: "flex-1 min-h-0 overflow-y-auto thin_scroll px-4 py-3"
+  }, editing ? /*#__PURE__*/React.createElement(CharEditor, {
+    initial: editing.char,
+    isNew: editing.isNew,
+    canDelete: true,
+    images: images,
+    callName: data.callName,
+    previewBg: data.bg,
+    onImage: setImage,
+    onSave: saveChar,
+    onCancel: cancelEdit,
+    onDelete: deleteChar
+  }) : !char ? /*#__PURE__*/React.createElement(RosterView, {
+    data: data,
+    images: images,
+    first: true,
+    onSelect: selectChar,
+    onEdit: c => setEditing({
+      isNew: false,
+      char: c
+    }),
+    onNew: newChar
+  }) : view === 'home' ? /*#__PURE__*/React.createElement(HomeView, {
+    data: data,
+    char: char,
+    images: images,
+    now: now,
+    speech: speech,
+    reaction: reaction,
+    onPoke: onPoke,
+    onPat: onPat,
+    onOpenSchedule: () => setView('schedule')
+  }) : view === 'chat' ? /*#__PURE__*/React.createElement(ChatView, {
+    data: data,
+    char: char,
+    images: images,
+    reaction: reaction,
+    ai: ai,
+    busy: chatBusy,
+    draft: draft,
+    onSend: sendChat,
+    onClear: () => update(p => ({
+      ...p,
+      chat: []
+    }))
+  }) : view === 'schedule' ? /*#__PURE__*/React.createElement(ScheduleView, {
+    data: data,
+    char: char,
+    now: now,
+    onAdd: addTask,
+    onToggle: toggleTask,
+    onDelete: deleteTask
+  }) : view === 'chars' ? /*#__PURE__*/React.createElement(RosterView, {
+    data: data,
+    images: images,
+    onSelect: selectChar,
+    onEdit: c => setEditing({
+      isNew: false,
+      char: c
+    }),
+    onNew: newChar,
+    onBg: bg => update(p => ({
+      ...p,
+      bg
+    })),
+    onBgAdd: addBg,
+    onBgDelete: deleteBg
+  }) : /*#__PURE__*/React.createElement(SettingsView, {
+    data: data,
+    perm: perm,
+    onCallName: callName => update(p => ({
+      ...p,
+      callName
+    })),
+    onToggleSound: () => update(p => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        sound: !p.settings.sound
+      }
+    })),
+    onToggleNotif: toggleNotif,
+    onTestAlarm: testAlarm,
+    onReset: reset
+  })), showChrome && /*#__PURE__*/React.createElement("nav", {
+    className: "tab_bar mx-4 mb-3 p-1.5 grid grid-cols-5 gap-1",
+    "aria-label": "화면 전환"
+  }, tabs.map(t => /*#__PURE__*/React.createElement("button", {
+    key: t.id,
+    onClick: () => {
+      setView(t.id);
+      beep('tap');
+    },
+    "aria-current": view === t.id ? 'page' : undefined,
+    className: 'tab_btn relative py-1.5 text-[12px] font_display flex flex-col items-center justify-center gap-0.5 ' + (view === t.id ? 'tab_btn_on' : '')
+  }, /*#__PURE__*/React.createElement(t.icon, {
+    size: 19
+  }), t.label, t.id === 'schedule' && pendingCount > 0 && /*#__PURE__*/React.createElement("span", {
+    className: "absolute top-0.5 right-2 text-[10.5px] px-1.5 rounded-full bg_accent num_tab"
+  }, pendingCount)))), alarm && char && /*#__PURE__*/React.createElement(AlarmOverlay, {
+    alarm: alarm,
+    char: char,
+    images: images,
+    onClose: closeAlarm
+  })));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(/*#__PURE__*/React.createElement(App, null));

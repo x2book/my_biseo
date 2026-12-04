@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">마이 비서</string>
+    <string name="channel_alarm">일정 알림</string>
+    <string name="channel_alarm_desc">일정 5분 전과 정시에 비서가 알려 줍니다</string>
+    <string name="pick_image">이미지 고르기</string>
+</resources>
