@@ -5,6 +5,10 @@
     <string name="channel_alarm_desc">일정 5분 전과 정시에 비서가 알려 줍니다</string>
     <string name="channel_lock">잠금화면 비서</string>
     <string name="lock_running">잠금화면 비서가 켜져 있어요</string>
+    <string name="channel_walk">걷기 알림</string>
+    <string name="channel_walk_desc">오래 앉아 있으면 비서가 걷자고 알려 줍니다 (오늘 목표를 채우면 알리지 않아요)</string>
+    <string name="walk_title">걷기 알림</string>
+    <string name="walk_body">잠깐 걸을까요? 목표까지 {n}걸음 남았어요.</string>
     <string name="pick_model">AI 모델 파일(.litertlm) 고르기</string>
     <string name="pick_image">이미지 고르기</string>
 </resources>

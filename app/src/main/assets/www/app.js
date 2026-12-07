@@ -54,7 +54,8 @@ const {
   Newspaper,
   Brain,
   KeyRound,
-  Square
+  Square,
+  Footprints
 } = LucideReact;
 const STORAGE_KEY = 'my_biseo_v1';
 const IMAGE_KEY = 'my_biseo_img_';
@@ -552,7 +553,11 @@ const freshData = () => ({
     newsTopic: '',
     aiKey: '',
     aiModel: '',
-    theme: 'light'
+    theme: 'light',
+    steps: false,
+    stepGoal: 8000,
+    walkRemind: true,
+    walkEvery: 60
   }
 });
 function loadData() {
@@ -595,6 +600,68 @@ function loadData() {
 }
 /* 설치형 앱(안드로이드)에서는 NativeBridge 로 이미지 저장·알람 예약을 폰에 맡김. 웹에서는 null */
 const NATIVE = typeof window !== 'undefined' && window.NativeBridge ? window.NativeBridge : null;
+/* 걸음 수(설치형 앱 전용): 폰의 걸음 센서가 센 오늘 걸음을 읽어 온다. 실제로 걸은 만큼만 올라간다 */
+const STEP_OK = !!(NATIVE && NATIVE.stepStatus);
+const STEP_SEEN_KEY = 'my_biseo_step_seen';
+const fmtNum = n => Math.max(0, Math.round(n || 0)).toLocaleString('ko-KR');
+const stepGoalOf = st => Math.min(100000, Math.max(500, parseInt(st.stepGoal, 10) || 8000));
+function readStepStatus() {
+  if (!STEP_OK) return null;
+  try {
+    return JSON.parse(NATIVE.stepStatus() || 'null');
+  } catch (e) {
+    return null;
+  }
+}
+/* 비서 성격의 말투(존댓말·반말)에 맞춘 걸음 대사. n = 목표까지 남은 걸음 */
+const stepLine = (kind, char, u, n) => {
+  const casual = speechOf(char) === 'casual';
+  if (kind === 'goal') return casual ? `${u}, 오늘 걸음 목표 달성! 진짜 대단해.` : `${u}, 오늘 걸음 목표를 달성했어요! 정말 대단해요.`;
+  if (kind === 'half') return casual ? `${u}, 벌써 목표의 절반을 걸었어. 이 기세로 가자!` : `${u}, 벌써 목표의 절반을 걸었어요. 이 기세로 가요!`;
+  return casual ? `${u}, 너무 오래 앉아 있었어. 잠깐 걷자! 목표까지 ${n}걸음 남았어.` : `${u}, 한동안 앉아만 계셨어요. 잠깐 걸을까요? 목표까지 ${n}걸음 남았어요.`;
+};
+function StepCard({
+  steps,
+  goal
+}) {
+  const pct = Math.min(100, Math.floor(steps / goal * 100)),
+    done = steps >= goal;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "soft_card px-3.5 py-3 flex items-center gap-2.5",
+    role: "group",
+    "aria-label": `오늘 걸음 ${fmtNum(steps)}걸음, 목표 ${fmtNum(goal)}걸음 중 ${pct}퍼센트`
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
+    style: {
+      background: 'var(--chip_green)',
+      color: '#3fae74'
+    }
+  }, /*#__PURE__*/React.createElement(Footprints, {
+    size: 18
+  })), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 min-w-0 flex flex-col gap-1.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "flex items-baseline gap-1.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "font_display text-[19px] tx_ink num_tab leading-none"
+  }, fmtNum(steps)), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12.5px] tx_sub"
+  }, "걸음"), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12px] num_tab",
+    style: {
+      color: done ? '#3fae74' : 'var(--sub)'
+    }
+  }, done ? '목표 달성!' : `목표 ${fmtNum(goal)} · ${pct}%`)), /*#__PURE__*/React.createElement("span", {
+    className: "step_bar"
+  }, /*#__PURE__*/React.createElement("i", {
+    className: 'step_bar_fill ' + (done ? 'step_bar_done' : ''),
+    style: {
+      width: Math.max(2, pct) + '%'
+    }
+  }))));
+}
 /* 화면 테마: 밝게 · 어둡게 · 검정 · 폰 설정 따라가기. 고른 값을 <html data-theme> 에 적용하고, 설치형 앱에서는 상태바·배경색도 맞춘다 */
 const THEMES = [{
   id: 'light',
@@ -1892,7 +1959,8 @@ function HomeView({
   onPat,
   onOpenSchedule,
   locked,
-  onUnlock
+  onUnlock,
+  steps
 }) {
   const d = new Date(now),
     today = dateKey(d);
@@ -1920,6 +1988,9 @@ function HomeView({
     onPoke: onPoke,
     onPat: onPat,
     compact: locked
+  }), steps && /*#__PURE__*/React.createElement(StepCard, {
+    steps: steps.steps || 0,
+    goal: stepGoalOf(data.settings)
   }), weather && /*#__PURE__*/React.createElement(WeatherCard, {
     weather: weather,
     today: today
@@ -2845,8 +2916,11 @@ function SettingsView({
   weather,
   onRegion,
   onSetting,
-  onMemo
+  onMemo,
+  steps,
+  onToggleSteps
 }) {
+  const [goalText, setGoalText] = useState(String(stepGoalOf(data.settings)));
   const [keyText, setKeyText] = useState(data.settings.aiKey || '');
   const [models, setModels] = useState(data.settings.aiModel ? [data.settings.aiModel] : []);
   const [keyMsg, setKeyMsg] = useState('');
@@ -3075,7 +3149,105 @@ function SettingsView({
     }
   }, "'다른 앱 위에 표시' 권한이 꺼져 있어요. 이 권한이 있어야 다른 앱을 쓰다가 화면을 꺼도 비서가 나타나요. 스위치를 껐다 켜면 권한 화면이 열려요."), /*#__PURE__*/React.createElement("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, "잠금화면에 다음 일정 제목이 보이니, 남이 보면 안 되는 일정이 있으면 꺼 두세요. 상시 알림이 하나 떠 있고 배터리를 조금 더 써요.")), NATIVE && /*#__PURE__*/React.createElement("form", {
+  }, "잠금화면에 다음 일정 제목이 보이니, 남이 보면 안 되는 일정이 있으면 꺼 두세요. 상시 알림이 하나 떠 있고 배터리를 조금 더 써요.")), STEP_OK && /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: onToggleSteps,
+    "aria-pressed": !!data.settings.steps,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-1"
+  }, /*#__PURE__*/React.createElement(Footprints, {
+    size: 20,
+    className: data.settings.steps ? 'tx_accent' : 'tx_sub'
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "걸음 수 보기 (홈·잠금화면)"), /*#__PURE__*/React.createElement(Switch, {
+    on: !!data.settings.steps
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "폰의 걸음 센서가 센 오늘 걸음을 보여 주고, 목표의 절반과 달성 때 비서가 칭찬해요. 실제로 걸은 만큼만 올라가요."), data.settings.steps && steps && !steps.sensor && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] leading-snug",
+    style: {
+      color: '#e0465a'
+    }
+  }, "이 폰에는 걸음 센서가 없어서 걸음 수를 셀 수 없어요."), data.settings.steps && steps && steps.sensor && !steps.perm && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] leading-snug",
+    style: {
+      color: '#e0465a'
+    }
+  }, "'신체 활동' 권한이 꺼져 있어요. 스위치를 껐다 켜면 권한 창이 열려요. 창이 안 뜨면 폰 설정 > 앱 > 마이 비서 > 권한에서 허용해 주세요."), data.settings.steps && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("label", {
+    htmlFor: "step_goal_input",
+    className: "text-[13px] tx_sub"
+  }, "하루 목표 걸음"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("input", {
+    id: "step_goal_input",
+    type: "number",
+    inputMode: "numeric",
+    min: 500,
+    max: 100000,
+    step: 500,
+    className: "field_input flex-1 px-4 py-2.5 text-[15px] num_tab",
+    value: goalText,
+    onChange: e => setGoalText(e.target.value)
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    disabled: !(parseInt(goalText, 10) >= 500) || parseInt(goalText, 10) === stepGoalOf(data.settings),
+    onClick: () => {
+      const g = stepGoalOf({
+        stepGoal: goalText
+      });
+      setGoalText(String(g));
+      onSetting({
+        stepGoal: g
+      });
+    },
+    className: "main_btn px-4 text-[14px]"
+  }, "저장")), /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-wrap gap-1.5"
+  }, [3000, 5000, 8000, 10000].map(g => /*#__PURE__*/React.createElement("button", {
+    key: g,
+    type: "button",
+    onClick: () => {
+      setGoalText(String(g));
+      onSetting({
+        stepGoal: g
+      });
+    },
+    className: 'day_chip px-3 py-1 text-[12.5px] num_tab ' + (stepGoalOf(data.settings) === g ? 'day_chip_on' : '')
+  }, fmtNum(g)))), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetting({
+      walkRemind: !data.settings.walkRemind
+    }),
+    "aria-pressed": !!data.settings.walkRemind,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-1 mt-1"
+  }, data.settings.walkRemind ? /*#__PURE__*/React.createElement(BellRing, {
+    size: 20,
+    className: "tx_accent"
+  }) : /*#__PURE__*/React.createElement(BellOff, {
+    size: 20,
+    className: "tx_sub"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "오래 앉아 있으면 걷기 알림"), /*#__PURE__*/React.createElement(Switch, {
+    on: !!data.settings.walkRemind
+  })), data.settings.walkRemind && /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-wrap items-center gap-1.5",
+    role: "radiogroup",
+    "aria-label": "걷기 알림 간격"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "text-[13px] tx_sub mr-1"
+  }, "안 움직인 지"), [[30, '30분'], [60, '1시간'], [90, '1시간 30분'], [120, '2시간']].map(([m, label]) => /*#__PURE__*/React.createElement("button", {
+    key: m,
+    type: "button",
+    role: "radio",
+    "aria-checked": (data.settings.walkEvery || 60) === m,
+    onClick: () => onSetting({
+      walkEvery: m
+    }),
+    className: 'day_chip px-3 py-1 text-[12.5px] ' + ((data.settings.walkEvery || 60) === m ? 'day_chip_on' : '')
+  }, label))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "걷기 알림은 오전 9시~오후 9시에만 오고, 오늘 목표를 채우면 그날은 더 재촉하지 않아요. 폰을 두고 걸으면 걸음이 세어지지 않아요."))), NATIVE && /*#__PURE__*/React.createElement("form", {
     className: "soft_card p-3 flex flex-col gap-2",
     onSubmit: checkKey
   }, /*#__PURE__*/React.createElement("p", {
@@ -3508,6 +3680,50 @@ function App() {
   };
   const soundRef = useRef(data.settings.sound);
   soundRef.current = data.settings.sound;
+  const [steps, setSteps] = useState(() => readStepStatus()); // 걸음 센서 상태와 오늘 걸음
+  const stepsRef = useRef(steps);
+  const readSteps = () => {
+    const v = readStepStatus();
+    if (!v) return;
+    const p = stepsRef.current;
+    if (p && p.steps === v.steps && p.perm === v.perm && p.sensor === v.sensor && p.day === v.day && p.nudgeAt === v.nudgeAt) return;
+    stepsRef.current = v;
+    setSteps(v);
+  };
+  const stepShown = !!(STEP_OK && data.settings.steps && steps && steps.sensor && steps.perm);
+  const toggleSteps = () => {
+    const on = !dataRef.current.settings.steps;
+    update(p => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        steps: on
+      }
+    }));
+    if (on) {
+      try {
+        NATIVE.stepRequest();
+      } catch (e) {/* 무시 */}
+    }
+    setTimeout(readSteps, 400);
+  };
+  /* 걸음 설정과 걷기 알림 문구(비서 이름·호칭·말투)를 폰에 넘겨, 앱이 닫혀 있어도 알림이 오게 한다 */
+  const stepChar = data.chars.find(c => c.id === data.activeId) || null;
+  useEffect(() => {
+    if (!STEP_OK) return;
+    const st = data.settings;
+    try {
+      NATIVE.stepConfig(JSON.stringify({
+        on: !!st.steps,
+        goal: stepGoalOf(st),
+        remind: !!st.walkRemind,
+        every: st.walkEvery || 60,
+        title: stepChar ? `${stepChar.name}의 걷기 알림` : '',
+        body: stepChar ? stepLine('nudge', stepChar, data.callName, '{n}') : ''
+      }));
+    } catch (e) {/* 무시 */}
+    readSteps();
+  }, [data.settings.steps, data.settings.stepGoal, data.settings.walkRemind, data.settings.walkEvery, data.callName, stepChar && stepChar.name, stepChar && speechOf(stepChar)]);
   useEffect(() => {
     const mode = data.settings.theme || 'light';
     const run = () => applyTheme(mode);
@@ -3558,6 +3774,53 @@ function App() {
     speechRef.current = s;
     setSpeech(s);
   }, []);
+  /* 걸음 반응: 목표의 절반·달성 때 칭찬, 폰이 걷기 알림을 보낼 때가 됐다고 하면 화면에서 재촉 (목표를 채운 날은 재촉 없음) */
+  const stepReact = t => {
+    const d = dataRef.current,
+      v = stepsRef.current,
+      c = activeOf(d);
+    if (!STEP_OK || !d.settings.steps || !v || !v.perm || !v.sensor || !c || alarmRef.current) return;
+    let seen = {};
+    try {
+      seen = JSON.parse(localStorage.getItem(STEP_SEEN_KEY) || '{}') || {};
+    } catch (e) {
+      seen = {};
+    }
+    if (seen.day !== v.day) seen = {
+      day: v.day,
+      level: 0,
+      nudge: seen.nudge || 0
+    };
+    const goal = stepGoalOf(d.settings),
+      level = v.steps >= goal ? 2 : v.steps >= goal / 2 ? 1 : 0;
+    let changed = false;
+    if (level > (seen.level || 0)) {
+      seen.level = level;
+      changed = true;
+      say(stepLine(level === 2 ? 'goal' : 'half', c, d.callName), 12000, 'idle');
+      react({
+        kind: 'idle',
+        mood: level === 2 ? 'excited' : 'proud',
+        pose: 'idle'
+      }, 6000);
+    } else if (v.nudgeAt && v.nudgeAt > (seen.nudge || 0)) {
+      seen.nudge = v.nudgeAt;
+      changed = true;
+      if (d.settings.walkRemind && level < 2 && t - v.nudgeAt < 30 * MIN) {
+        say(stepLine('nudge', c, d.callName, fmtNum(goal - v.steps)), 14000, 'idle');
+        react({
+          kind: 'idle',
+          mood: 'cheer',
+          pose: 'idle'
+        }, 6000);
+      }
+    }
+    if (changed) {
+      try {
+        localStorage.setItem(STEP_SEEN_KEY, JSON.stringify(seen));
+      } catch (e) {/* 무시 */}
+    }
+  };
   const react = useCallback((r, ms = 2200) => {
     clearTimeout(reactionTimer.current);
     setReaction(r);
@@ -3700,6 +3963,10 @@ function App() {
       const t = Date.now();
       setNow(t);
       if (NATIVE && NATIVE.lockStatus) readLock();
+      if (STEP_OK && Math.floor(t / 1000) % 3 === 0) {
+        readSteps();
+        stepReact(t);
+      }
       const d = dataRef.current;
       if (!activeOf(d)) return;
       const alerts = [];
@@ -4690,7 +4957,8 @@ function App() {
       try {
         NATIVE.unlock();
       } catch (e) {/* 무시 */}
-    }
+    },
+    steps: stepShown ? steps : null
   }) : shownView === 'chat' ? /*#__PURE__*/React.createElement(ChatView, {
     data: data,
     char: char,
@@ -4754,6 +5022,8 @@ function App() {
     onTestAlarm: testAlarm,
     onReset: reset,
     lock: lock,
+    steps: steps,
+    onToggleSteps: toggleSteps,
     aiNative: aiNative,
     weather: weather,
     onRegion: setRegion,

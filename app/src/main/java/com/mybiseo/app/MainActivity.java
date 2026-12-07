@@ -39,6 +39,9 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIFY = 12;
     private static final int REQ_MODEL = 13;
     private static final int REQ_MIC = 14;
+    private static final int REQ_STEPS = 15;
+    /** 앱 화면이 지금 보이는 중인지 (보이는 동안에는 걷기 알림을 알림창 대신 화면의 비서가 말한다) */
+    static volatile boolean visible;
     private static final String HOME = "file:///android_asset/www/index.html";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
@@ -174,6 +177,10 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STEPS) {
+            StepTracker.start(this);
+            return;
+        }
         if (requestCode != REQ_MIC) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) voice.startListening();
         else callJs("window.__biseoVoice && window.__biseoVoice('error','permission')");
@@ -209,8 +216,27 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        visible = true;
+        StepTracker.start(this);
+    }
+
+    /** 걸음 센서를 읽는 권한(신체 활동)과 알림 권한을 요청한다. 이미 있으면 바로 세기 시작한다 */
+    void requestStepPermission() {
+        runOnUiThread(() -> {
+            java.util.ArrayList<String> need = new java.util.ArrayList<>();
+            if (checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.ACTIVITY_RECOGNITION);
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS);
+            if (need.isEmpty()) StepTracker.start(this);
+            else requestPermissions(need.toArray(new String[0]), REQ_STEPS);
+        });
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        visible = false;
         setShowWhenLocked(LockService.isEnabled(this));
         setTurnScreenOn(false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -469,6 +495,25 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void aiAsk(String reqId, String system, String prompt) {
             LlmBridge.ask(reqId, system, prompt);
+        }
+
+        // ---------- 걸음 수 · 걷기 알림 ----------
+        /** {"sensor":..,"perm":..,"on":..,"steps":오늘 걸음,"day":"2026-12-07","nudgeAt":마지막 걷기 알림 시각} */
+        @JavascriptInterface
+        public String stepStatus() {
+            return StepTracker.status(app);
+        }
+
+        /** 걸음 수 설정(켜기·목표·걷기 알림·간격·알림 문구)을 저장한다 */
+        @JavascriptInterface
+        public void stepConfig(String json) {
+            StepTracker.setConfig(app, json);
+        }
+
+        /** 걸음 센서 권한을 요청한다 */
+        @JavascriptInterface
+        public void stepRequest() {
+            activity.requestStepPermission();
         }
 
         // ---------- 화면 테마 ----------

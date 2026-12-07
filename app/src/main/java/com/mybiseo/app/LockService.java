@@ -62,6 +62,7 @@ public class LockService extends Service {
             }
         };
         registerReceiver(screenReceiver, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+        StepTracker.start(this); // 서비스가 도는 동안에는 걸음도 끊기지 않고 센다
     }
 
     @Override
