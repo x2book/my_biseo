@@ -551,7 +551,8 @@ const freshData = () => ({
     newsReport: true,
     newsTopic: '',
     aiKey: '',
-    aiModel: ''
+    aiModel: '',
+    theme: 'light'
   }
 });
 function loadData() {
@@ -594,6 +595,45 @@ function loadData() {
 }
 /* 설치형 앱(안드로이드)에서는 NativeBridge 로 이미지 저장·알람 예약을 폰에 맡김. 웹에서는 null */
 const NATIVE = typeof window !== 'undefined' && window.NativeBridge ? window.NativeBridge : null;
+/* 화면 테마: 밝게 · 어둡게 · 검정 · 폰 설정 따라가기. 고른 값을 <html data-theme> 에 적용하고, 설치형 앱에서는 상태바·배경색도 맞춘다 */
+const THEMES = [{
+  id: 'light',
+  label: '밝게',
+  page: '#fff4f0',
+  ink: '#43343a'
+}, {
+  id: 'dark',
+  label: '어둡게',
+  page: '#211b23',
+  ink: '#f7edf0'
+}, {
+  id: 'black',
+  label: '검정',
+  page: '#000000',
+  ink: '#ffffff'
+}, {
+  id: 'auto',
+  label: '폰 설정',
+  page: 'linear-gradient(135deg, #fff4f0 50%, #211b23 50%)',
+  ink: '#ff6f91'
+}];
+function systemDark() {
+  try {
+    if (NATIVE && NATIVE.systemDark) return !!NATIVE.systemDark();
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  } catch (e) {
+    return false;
+  }
+}
+function applyTheme(mode) {
+  const shown = mode === 'dark' || mode === 'black' ? mode : mode === 'auto' && systemDark() ? 'dark' : 'light';
+  if (document.documentElement.getAttribute('data-theme') !== shown) document.documentElement.setAttribute('data-theme', shown);
+  if (applyTheme.sent === shown) return;
+  applyTheme.sent = shown;
+  try {
+    if (NATIVE && NATIVE.setTheme) NATIVE.setTheme(shown);
+  } catch (e) {/* 무시 */}
+}
 /* 앞으로 울릴 알림 목록(5분 전·정시·다시 알림)을 폰 알람으로 예약 → 화면이 꺼져 있어도 켜지며 알림 */
 function syncNativeAlarms(d) {
   if (!NATIVE) return;
@@ -1307,17 +1347,17 @@ function SceneBackdrop({
     }
   });
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("i", {
-    className: "scene_bg",
+    className: "scene_bg scene_tone",
     style: {
       background: `linear-gradient(180deg, ${shade(tone, 0.55)}, ${shade(tone, 0.86)})`
     }
   }), /*#__PURE__*/React.createElement("i", {
-    className: "scene_glow",
+    className: "scene_glow scene_tone",
     style: {
       background: 'radial-gradient(circle, #ffffffcc, transparent 68%)'
     }
   }), /*#__PURE__*/React.createElement("i", {
-    className: "scene_floor",
+    className: "scene_floor scene_tone",
     style: {
       background: shade(tone, 0.4)
     }
@@ -1690,7 +1730,7 @@ function WeatherCard({
   }, /*#__PURE__*/React.createElement("span", {
     className: "w-10 h-10 rounded-full flex items-center justify-center shrink-0",
     style: {
-      background: '#e6f3ff',
+      background: 'var(--chip_blue)',
       color: '#3f8fe0'
     }
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -1806,7 +1846,7 @@ function NewsCard({
   }, /*#__PURE__*/React.createElement("span", {
     className: "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
     style: {
-      background: '#fff0dc',
+      background: 'var(--chip_orange)',
       color: '#e58a1f'
     }
   }, /*#__PURE__*/React.createElement(Newspaper, {
@@ -1902,7 +1942,7 @@ function HomeView({
   }, "오늘 남은 일정 ", left, "개 · 완료 ", done, "개")), lateCount > 0 && /*#__PURE__*/React.createElement("span", {
     className: "shrink-0 flex items-center gap-1 text-[12px] px-2 py-1 rounded-full",
     style: {
-      background: '#ffe1e4',
+      background: 'var(--chip_red)',
       color: '#e0465a'
     }
   }, /*#__PURE__*/React.createElement(AlertTriangle, {
@@ -2878,7 +2918,37 @@ function SettingsView({
   }, /*#__PURE__*/React.createElement(Settings, {
     size: 22,
     className: "tx_accent"
-  }), "설정"), /*#__PURE__*/React.createElement("form", {
+  }), "설정"), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[15px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(Palette, {
+    size: 20,
+    className: "tx_accent"
+  }), "화면 테마"), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-4 gap-2",
+    role: "radiogroup",
+    "aria-label": "화면 테마"
+  }, THEMES.map(t => /*#__PURE__*/React.createElement("button", {
+    key: t.id,
+    type: "button",
+    role: "radio",
+    "aria-checked": (data.settings.theme || 'light') === t.id,
+    onClick: () => onSetting({
+      theme: t.id
+    }),
+    className: 'theme_pick ' + ((data.settings.theme || 'light') === t.id ? 'theme_pick_on' : '')
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "theme_pick_chip font_display",
+    style: {
+      background: t.page,
+      color: t.ink
+    }
+  }, "가"), /*#__PURE__*/React.createElement("span", {
+    className: "text-[12.5px]"
+  }, t.label)))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "잠금화면·대기화면을 포함한 앱 전체 색이 바뀌어요. '폰 설정'은 폰의 다크 모드를 따라가요.")), /*#__PURE__*/React.createElement("form", {
     className: "soft_card p-3 flex flex-col gap-2",
     onSubmit: e => {
       e.preventDefault();
@@ -3438,6 +3508,26 @@ function App() {
   };
   const soundRef = useRef(data.settings.sound);
   soundRef.current = data.settings.sound;
+  useEffect(() => {
+    const mode = data.settings.theme || 'light';
+    const run = () => applyTheme(mode);
+    run();
+    if (mode !== 'auto') return undefined;
+    window.__biseoTheme = run;
+    document.addEventListener('visibilitychange', run);
+    let mq = null;
+    try {
+      mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', run);
+    } catch (e) {
+      mq = null;
+    }
+    return () => {
+      window.__biseoTheme = null;
+      document.removeEventListener('visibilitychange', run);
+      if (mq) mq.removeEventListener('change', run);
+    };
+  }, [data.settings.theme]);
   const {
     unlock,
     beep

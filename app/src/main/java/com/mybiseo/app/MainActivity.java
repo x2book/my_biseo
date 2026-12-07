@@ -10,6 +10,8 @@ import android.content.IntentFilter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,6 +45,33 @@ public class MainActivity extends Activity {
     private boolean shownForLock;
     private BroadcastReceiver unlockReceiver;
     private VoiceBridge voice;
+    private static final String PREFS = "my_biseo_ui";
+    private static final String PREF_THEME = "theme";
+
+    /** 화면 테마(light · dark · black)에 맞춰 창 배경·상태바·내비게이션바 색과 아이콘 밝기를 바꾼다 */
+    private void applyTheme(String theme) {
+        boolean light = !("dark".equals(theme) || "black".equals(theme));
+        int bg = "black".equals(theme) ? 0xFF000000 : "dark".equals(theme) ? 0xFF211B23 : getColor(R.color.page_bg);
+        getWindow().setBackgroundDrawable(new ColorDrawable(bg));
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        View decor = getWindow().getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        int lightBars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        decor.setSystemUiVisibility(light ? flags | lightBars : flags & ~lightBars);
+        if (web != null) web.setBackgroundColor(bg);
+    }
+
+    private boolean isSystemDark() {
+        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** 폰의 다크 모드가 바뀌면 웹 화면에 알려 '폰 설정' 테마가 바로 따라가게 한다 */
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        callJs("window.__biseoTheme && window.__biseoTheme()");
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,8 +79,8 @@ public class MainActivity extends Activity {
         AlarmScheduler.ensureChannel(this);
         web = new WebView(this);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        web.setBackgroundColor(getColor(R.color.page_bg));
         setContentView(web);
+        applyTheme(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_THEME, "light"));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -440,6 +469,21 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void aiAsk(String reqId, String system, String prompt) {
             LlmBridge.ask(reqId, system, prompt);
+        }
+
+        // ---------- 화면 테마 ----------
+        /** 폰이 다크 모드인지 */
+        @JavascriptInterface
+        public boolean systemDark() {
+            return activity.isSystemDark();
+        }
+
+        /** 웹 화면이 고른 테마(light · dark · black)를 창 색에 반영하고, 다음 실행 때 바로 쓰도록 저장한다 */
+        @JavascriptInterface
+        public void setTheme(final String theme) {
+            final String t = "dark".equals(theme) || "black".equals(theme) ? theme : "light";
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_THEME, t).apply();
+            activity.runOnUiThread(() -> activity.applyTheme(t));
         }
 
         // ---------- 잠금화면 비서 ----------

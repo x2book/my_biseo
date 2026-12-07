@@ -6,11 +6,26 @@
 <title>마이 비서</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet">
+<script>
+(function () {
+  var mode = 'light', dark = false;
+  try { mode = (JSON.parse(localStorage.getItem('my_biseo_v1') || '{}').settings || {}).theme || 'light'; } catch (e) { mode = 'light'; }
+  try { dark = window.NativeBridge && window.NativeBridge.systemDark ? !!window.NativeBridge.systemDark() : window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { dark = false; }
+  document.documentElement.setAttribute('data-theme', mode === 'dark' || mode === 'black' ? mode : mode === 'auto' && dark ? 'dark' : 'light');
+})();
+</script>
 <style>
 /* 레이아웃: 폰 한 칸 폭의 세로 앱. 위에서부터 비서 이름 · 비서가 서 있는 장면 카드(터치 반응) · 다음 일정 · 하단 탭 4칸. 알림은 화면 전체를 덮는 등장 연출 */
-:root { --page: #fff4f0; --card: #ffffff; --ink: #43343a; --sub: #9b878d; --line: #f4e4e4; --accent: #ff6f91; --accent_soft: #ffe3ea; --font_display: 'Jua', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; --font_body: 'Gowun Dodum', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #211b23; --card: #2d2530; --ink: #f7edf0; --sub: #b7a5ad; --line: #40343f; --accent: #ff7f9c; --accent_soft: #4a2c38; color-scheme: dark; } }
-:root[data-theme="dark"] { --page: #211b23; --card: #2d2530; --ink: #f7edf0; --sub: #b7a5ad; --line: #40343f; --accent: #ff7f9c; --accent_soft: #4a2c38; color-scheme: dark; }
+:root { --page: #fff4f0; --card: #ffffff; --ink: #43343a; --sub: #9b878d; --line: #f4e4e4; --accent: #ff6f91; --accent_soft: #ffe3ea; --chip_blue: #e6f3ff; --chip_orange: #fff0dc; --chip_red: #ffe1e4; --font_display: 'Jua', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; --font_body: 'Gowun Dodum', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; }
+:root[data-theme="dark"] { --page: #211b23; --card: #2d2530; --ink: #f7edf0; --sub: #b7a5ad; --line: #40343f; --accent: #ff7f9c; --accent_soft: #4a2c38; --chip_blue: #22364d; --chip_orange: #4a3520; --chip_red: #4d2830; color-scheme: dark; }
+:root[data-theme="black"] { --page: #000000; --card: #17141a; --ink: #ffffff; --sub: #b3a7ad; --line: #2e2830; --accent: #ff7f9c; --accent_soft: #3a2029; --chip_blue: #172a40; --chip_orange: #3d2a16; --chip_red: #401c24; color-scheme: dark; }
+:root[data-theme="dark"] .scene_tone, :root[data-theme="black"] .scene_tone { filter: brightness(.45) saturate(.85); }
+:root[data-theme="dark"] .soft_card, :root[data-theme="dark"] .tab_bar, :root[data-theme="black"] .soft_card, :root[data-theme="black"] .tab_bar { box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+:root[data-theme="black"] .soft_card, :root[data-theme="black"] .tab_bar { border: 1px solid var(--line); }
+:root[data-theme="dark"] .lock_clock_time, :root[data-theme="black"] .lock_clock_time { text-shadow: 0 3px 14px rgba(0,0,0,.5); }
+.theme_pick { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 2px; border-radius: 16px; border: 2.5px solid transparent; color: var(--sub); }
+.theme_pick_on { border-color: var(--accent); background: var(--accent_soft); color: var(--ink); }
+.theme_pick_chip { width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 18px; }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--font_body); -webkit-tap-highlight-color: transparent; }
@@ -158,7 +173,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 <script src="lucide-react.min.js"></script>
 </head>
 <body>
-<div id="root"><p style="text-align:center;padding:48px 16px;color:#9b878d">비서를 부르는 중…</p></div>
+<div id="root"><p style="text-align:center;padding:48px 16px;color:var(--sub)">비서를 부르는 중…</p></div>
 
 <script src="app.js"></script>
 </body>
