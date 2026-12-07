@@ -36,11 +36,13 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE = 11;
     private static final int REQ_NOTIFY = 12;
     private static final int REQ_MODEL = 13;
+    private static final int REQ_MIC = 14;
     private static final String HOME = "file:///android_asset/www/index.html";
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private boolean shownForLock;
     private BroadcastReceiver unlockReceiver;
+    private VoiceBridge voice;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -62,6 +64,11 @@ public class MainActivity extends Activity {
             @Override public void onStatus(String status) { callJs("window.__biseoAiStatus && window.__biseoAiStatus(" + JSONObject.quote(status) + ")"); }
             @Override public void onPart(String reqId, String text) { callJs("window.__biseoAiPart && window.__biseoAiPart(" + JSONObject.quote(reqId) + "," + JSONObject.quote(text) + ")"); }
             @Override public void onDone(String reqId, boolean ok, String text) { callJs("window.__biseoAiDone && window.__biseoAiDone(" + JSONObject.quote(reqId) + "," + ok + "," + JSONObject.quote(text) + ")"); }
+        });
+        // 음성 대화: 들은 말·말하기 상태를 웹 화면으로 전달
+        voice = new VoiceBridge(this, new VoiceBridge.Listener() {
+            @Override public void onVoice(String kind, String text) { callJs("window.__biseoVoice && window.__biseoVoice(" + JSONObject.quote(kind) + "," + JSONObject.quote(text) + ")"); }
+            @Override public void onSpeak(String state) { callJs("window.__biseoSpeak && window.__biseoSpeak(" + JSONObject.quote(state) + ")"); }
         });
         LlmBridge.warmUp(this);
         if (LockService.isEnabled(this)) {
@@ -124,6 +131,25 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> { try { web.evaluateJavascript(js, null); } catch (Exception ignored) { } });
     }
 
+    /** 마이크 권한이 있으면 듣기 시작, 없으면 권한을 먼저 묻는다 */
+    void startVoice() {
+        runOnUiThread(() -> {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                return;
+            }
+            voice.startListening();
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_MIC) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) voice.startListening();
+        else callJs("window.__biseoVoice && window.__biseoVoice('error','permission')");
+    }
+
     /** 사용자가 AI 모델 파일을 고르게 한다 */
     void pickModelFile() {
         runOnUiThread(() -> {
@@ -167,6 +193,7 @@ public class MainActivity extends Activity {
             try { unregisterReceiver(unlockReceiver); } catch (Exception ignored) { }
         }
         LlmBridge.setListener(null);
+        if (voice != null) voice.release();
         super.onDestroy();
     }
 
@@ -318,6 +345,74 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
             });
+        }
+
+        // ---------- 음성 대화 ----------
+        @JavascriptInterface
+        public boolean voiceAvailable() {
+            return activity.voice != null && activity.voice.available();
+        }
+
+        @JavascriptInterface
+        public void voiceStart() {
+            activity.startVoice();
+        }
+
+        @JavascriptInterface
+        public void voiceStop() {
+            if (activity.voice != null) activity.voice.stopListening();
+        }
+
+        @JavascriptInterface
+        public void speak(String text, double pitch, double rate) {
+            if (activity.voice != null) activity.voice.speak(text, (float) pitch, (float) rate);
+        }
+
+        @JavascriptInterface
+        public void speakStop() {
+            if (activity.voice != null) activity.voice.stopSpeaking();
+        }
+
+        // ---------- 똑똑한 AI (Gemini API, 사용자가 넣은 무료 키) ----------
+        /** body 가 비어 있으면 쓸 수 있는 모델 목록, 있으면 그 모델에게 답을 요청한다. 결과는 window.__biseoGem(reqId, 상태코드, 내용) */
+        @JavascriptInterface
+        public void gemini(final String reqId, final String model, final String key, final String body) {
+            new Thread(() -> {
+                int code = 0;
+                String out = "";
+                java.net.HttpURLConnection conn = null;
+                try {
+                    boolean list = body == null || body.isEmpty();
+                    if (key == null || key.trim().isEmpty() || (!list && (model == null || !model.matches("[A-Za-z0-9._-]{1,80}")))) throw new IllegalArgumentException();
+                    java.net.URL u = new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models" + (list ? "?pageSize=200" : "/" + model + ":generateContent"));
+                    conn = (java.net.HttpURLConnection) u.openConnection();
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(60000);
+                    conn.setRequestProperty("x-goog-api-key", key.trim());
+                    if (!list) {
+                        conn.setRequestMethod("POST");
+                        conn.setDoOutput(true);
+                        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                        try (java.io.OutputStream os = conn.getOutputStream()) { os.write(body.getBytes(StandardCharsets.UTF_8)); }
+                    }
+                    code = conn.getResponseCode();
+                    java.io.InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+                    if (in != null) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        try (java.io.InputStream src = in) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = src.read(buf)) > 0 && bo.size() < 800000) bo.write(buf, 0, n);
+                        }
+                        out = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+                    }
+                } catch (Exception e) {
+                    code = 0;
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                activity.callJs("window.__biseoGem && window.__biseoGem(" + JSONObject.quote(reqId) + "," + code + "," + JSONObject.quote(out) + ")");
+            }).start();
         }
 
         // ---------- 폰 내장 AI ----------

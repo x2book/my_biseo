@@ -48,7 +48,13 @@ const {
   MapPin,
   ChevronDown,
   Search,
-  ExternalLink
+  ExternalLink,
+  Mic,
+  MicOff,
+  Newspaper,
+  Brain,
+  KeyRound,
+  Square
 } = LucideReact;
 const STORAGE_KEY = 'my_biseo_v1';
 const IMAGE_KEY = 'my_biseo_img_';
@@ -198,6 +204,10 @@ const IMAGE_SLOTS = [{
   label: '기쁨',
   hint: '칭찬·완료'
 }, {
+  id: 'laugh',
+  label: '웃음',
+  hint: '농담·신남'
+}, {
   id: 'shy',
   label: '수줍음',
   hint: '쓰다듬기'
@@ -206,13 +216,29 @@ const IMAGE_SLOTS = [{
   label: '삐짐',
   hint: '콕 찌르기'
 }, {
+  id: 'angry',
+  label: '화남',
+  hint: '잔소리'
+}, {
   id: 'worried',
   label: '걱정',
   hint: '일정 놓침'
 }, {
+  id: 'sad',
+  label: '슬픔',
+  hint: '위로·사과'
+}, {
   id: 'surprised',
   label: '놀람',
   hint: '곧 일정'
+}, {
+  id: 'think',
+  label: '고민',
+  hint: '생각 중'
+}, {
+  id: 'sleepy',
+  label: '졸림',
+  hint: '밤·피곤'
 }, {
   id: 'wave',
   label: '인사',
@@ -226,14 +252,147 @@ const IMAGE_SLOTS = [{
 const SLOT_FALLBACK = {
   shy: 'happy',
   wave: 'happy',
+  laugh: 'happy',
   happy: 'idle',
   pout: 'idle',
+  angry: 'pout',
   worried: 'idle',
+  sad: 'worried',
   surprised: 'idle',
+  think: 'idle',
   alert: 'wave',
   sleepy: 'idle'
 };
-const slotOfMood = r => !r ? 'idle' : r.pose === 'wave' ? 'wave' : ['happy', 'shy', 'pout', 'worried', 'surprised'].indexOf(r.mood) >= 0 ? r.mood : 'idle';
+/* 표정(감정) 18종: 쓸 그림 칸, 몸짓, 배경 효과, 한글 이름(AI 에게 알려 줌) */
+const MOOD_DEF = {
+  normal: {
+    slot: 'idle',
+    anim: 'girl_anim_breathe',
+    fx: null,
+    ko: '평소'
+  },
+  happy: {
+    slot: 'happy',
+    anim: 'girl_anim_bounce',
+    fx: 'happy',
+    ko: '기쁨'
+  },
+  laugh: {
+    slot: 'laugh',
+    anim: 'girl_anim_laugh',
+    fx: 'laugh',
+    ko: '깔깔 웃음'
+  },
+  excited: {
+    slot: 'laugh',
+    anim: 'girl_anim_jump',
+    fx: 'excited',
+    ko: '신남'
+  },
+  proud: {
+    slot: 'happy',
+    anim: 'girl_anim_proud',
+    fx: 'proud',
+    ko: '뿌듯·우쭐'
+  },
+  playful: {
+    slot: 'laugh',
+    anim: 'girl_anim_tilt',
+    fx: 'playful',
+    ko: '장난·놀림'
+  },
+  cheer: {
+    slot: 'wave',
+    anim: 'girl_anim_cheer',
+    fx: 'excited',
+    ko: '응원'
+  },
+  shy: {
+    slot: 'shy',
+    anim: 'girl_anim_sway',
+    fx: 'shy',
+    ko: '수줍음'
+  },
+  touched: {
+    slot: 'shy',
+    anim: 'girl_anim_sway',
+    fx: 'touched',
+    ko: '감동'
+  },
+  pout: {
+    slot: 'pout',
+    anim: 'girl_anim_huff',
+    fx: 'pout',
+    ko: '삐짐'
+  },
+  angry: {
+    slot: 'angry',
+    anim: 'girl_anim_shake',
+    fx: 'angry',
+    ko: '화남'
+  },
+  worried: {
+    slot: 'worried',
+    anim: 'girl_anim_droop',
+    fx: 'worried',
+    ko: '걱정'
+  },
+  sad: {
+    slot: 'sad',
+    anim: 'girl_anim_droop',
+    fx: 'sad',
+    ko: '슬픔'
+  },
+  sorry: {
+    slot: 'sad',
+    anim: 'girl_anim_bow',
+    fx: 'worried',
+    ko: '미안함'
+  },
+  surprised: {
+    slot: 'surprised',
+    anim: 'girl_anim_startle',
+    fx: 'surprised',
+    ko: '놀람'
+  },
+  confused: {
+    slot: 'think',
+    anim: 'girl_anim_ask',
+    fx: 'confused',
+    ko: '갸웃·모르겠음'
+  },
+  thinking: {
+    slot: 'think',
+    anim: 'girl_anim_ask',
+    fx: 'thinking',
+    ko: '고민'
+  },
+  sleepy: {
+    slot: 'sleepy',
+    anim: 'girl_anim_nod',
+    fx: 'sleepy',
+    ko: '졸림·피곤'
+  }
+};
+const MOODS = Object.keys(MOOD_DEF);
+const slotOfMood = r => !r ? 'idle' : r.pose === 'wave' ? 'wave' : (MOOD_DEF[r.mood] || MOOD_DEF.normal).slot;
+/* 콕 찌르기·쓰다듬기가 이어질 때 성격별로 달라지는 표정 순서 */
+const POKE_MOODS = {
+  sweet: ['surprised', 'laugh', 'playful', 'pout'],
+  tsun: ['pout', 'surprised', 'angry', 'shy'],
+  cool: ['normal', 'confused', 'pout', 'angry'],
+  genki: ['laugh', 'excited', 'playful', 'surprised'],
+  lazy: ['sleepy', 'worried', 'pout', 'confused'],
+  strict: ['pout', 'angry', 'surprised', 'angry']
+};
+const PAT_MOODS = {
+  sweet: ['shy', 'happy', 'touched'],
+  tsun: ['shy', 'pout', 'shy'],
+  cool: ['shy', 'normal', 'happy'],
+  genki: ['happy', 'laugh', 'excited'],
+  lazy: ['happy', 'sleepy', 'shy'],
+  strict: ['shy', 'surprised', 'shy']
+};
 
 /* ---------- 유틸 ---------- */
 function shade(hex, p) {
@@ -384,9 +543,15 @@ const freshData = () => ({
     lat: 37.5665,
     lon: 126.978
   },
+  memo: [],
   settings: {
     sound: true,
-    notif: false
+    notif: false,
+    voiceOut: true,
+    newsReport: true,
+    newsTopic: '',
+    aiKey: '',
+    aiModel: ''
   }
 });
 function loadData() {
@@ -397,6 +562,11 @@ function loadData() {
       ...freshData(),
       ...JSON.parse(raw)
     };
+    d.settings = {
+      ...freshData().settings,
+      ...(d.settings || {})
+    };
+    d.memo = Array.isArray(d.memo) ? d.memo.filter(x => typeof x === 'string').slice(-40) : [];
     const today = dateKey(new Date());
     d.tasks = (d.tasks || []).filter(t => t.date >= today || !t.done && !t.missed); // 지난 날짜의 끝난 일정은 정리
     d.chars = (d.chars || []).filter(c => c.kind === 'image').map(c => ({
@@ -660,6 +830,196 @@ async function newsSearch(q) {
     return [];
   }
 }
+/* 주요 뉴스 머리기사 (관심 주제가 있으면 그 주제의 최신 기사) */
+async function fetchHeadlines(topic) {
+  if (topic) return await newsSearch(topic);
+  const t = await netGet('https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko');
+  if (!t) return [];
+  try {
+    const doc = new DOMParser().parseFromString(t, 'text/xml'),
+      txt = (it, tag) => {
+        const el = it.querySelector(tag);
+        return el ? (el.textContent || '').trim() : '';
+      };
+    return Array.prototype.slice.call(doc.querySelectorAll('item'), 0, 8).map(it => {
+      const src = txt(it, 'source');
+      let title = txt(it, 'title');
+      if (src && title.slice(-src.length - 3) === ' - ' + src) title = title.slice(0, -src.length - 3);
+      return {
+        title,
+        url: txt(it, 'link'),
+        source: src || '구글 뉴스',
+        snippet: ''
+      };
+    }).filter(x => x.title);
+  } catch (e) {
+    return [];
+  }
+}
+/* ---------- 똑똑한 AI: 사용자가 넣은 무료 키로 Gemini API 를 부른다 (설치형 앱 전용) ---------- */
+const gemWaiters = {};
+if (typeof window !== 'undefined') window.__biseoGem = (id, status, body) => {
+  const w = gemWaiters[id];
+  if (w) {
+    delete gemWaiters[id];
+    w({
+      status,
+      body
+    });
+  }
+};
+const gemCall = (model, key, body) => new Promise(resolve => {
+  if (!NATIVE || !NATIVE.gemini) {
+    resolve({
+      status: 0,
+      body: ''
+    });
+    return;
+  }
+  const id = 'g' + Date.now() + Math.random().toString(36).slice(2, 7);
+  gemWaiters[id] = resolve;
+  setTimeout(() => {
+    if (gemWaiters[id]) {
+      delete gemWaiters[id];
+      resolve({
+        status: 0,
+        body: ''
+      });
+    }
+  }, 75000);
+  try {
+    NATIVE.gemini(id, model || '', key, body || '');
+  } catch (e) {
+    delete gemWaiters[id];
+    resolve({
+      status: 0,
+      body: ''
+    });
+  }
+});
+/* 이 키로 쓸 수 있는 대화용 모델 목록. 새 Flash 모델이 앞에 오도록 정렬 */
+async function gemModels(key) {
+  const r = await gemCall('', key, '');
+  if (r.status !== 200) return {
+    ok: false,
+    status: r.status,
+    models: []
+  };
+  try {
+    const list = (JSON.parse(r.body).models || []).filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0).map(m => String(m.name || '').replace(/^models\//, '')).filter(n => /^(gemini|gemma)/.test(n) && !/(image|tts|live|transcribe|embedding|audio|vision|aqa|robotics|computer-use)/.test(n));
+    const ver = n => {
+      const m = /(\d+(?:\.\d+)?)/.exec(n);
+      return m ? Number(m[1]) : 0;
+    };
+    const rank = n => (/^gemini/.test(n) ? 1000 : 0) + (/flash/.test(n) && !/lite/.test(n) ? 300 : /flash-lite/.test(n) ? 200 : 0) + (/preview|exp/.test(n) ? -50 : 0) + (/latest/.test(n) ? -20 : 0) + ver(n);
+    return {
+      ok: true,
+      status: 200,
+      models: list.sort((a, b) => rank(b) - rank(a))
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      status: 200,
+      models: []
+    };
+  }
+}
+const GEM_ERR = {
+  0: '인터넷 연결이 안 돼요.',
+  400: 'AI 키가 올바르지 않아요.',
+  401: 'AI 키가 올바르지 않아요.',
+  403: '이 AI 키로는 쓸 수 없어요.',
+  404: '고른 AI 모델을 찾을 수 없어요. 설정에서 모델을 다시 골라 주세요.',
+  429: '무료 사용 한도를 넘었어요. 잠시 뒤에 다시 해 주세요.'
+};
+/* turns: [{role:'user'|'assistant', content}] → { ok, text, status } */
+async function gemAsk(model, key, system, turns) {
+  const contents = [];
+  turns.forEach(m => {
+    const role = m.role === 'user' ? 'user' : 'model',
+      last = contents[contents.length - 1];
+    if (last && last.role === role) last.parts[0].text += '\n' + m.content;else contents.push({
+      role,
+      parts: [{
+        text: m.content
+      }]
+    });
+  });
+  while (contents.length && contents[0].role !== 'user') contents.shift();
+  const r = await gemCall(model, key, JSON.stringify({
+    system_instruction: {
+      parts: [{
+        text: system
+      }]
+    },
+    contents,
+    generationConfig: {
+      temperature: 0.95,
+      maxOutputTokens: 4096
+    }
+  }));
+  if (r.status !== 200) return {
+    ok: false,
+    status: r.status,
+    text: GEM_ERR[r.status] || `AI 서버 오류 (${r.status})`
+  };
+  try {
+    const j = JSON.parse(r.body),
+      c = j.candidates && j.candidates[0];
+    const text = c && c.content && c.content.parts ? c.content.parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('') : '';
+    return text.trim() ? {
+      ok: true,
+      status: 200,
+      text: text.trim()
+    } : {
+      ok: false,
+      status: 200,
+      text: 'AI가 답을 내지 못했어요.'
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      status: 200,
+      text: 'AI 응답을 읽지 못했어요.'
+    };
+  }
+}
+/* ---------- 음성 ---------- */
+const voiceOk = () => {
+  try {
+    return !!(NATIVE && NATIVE.voiceAvailable && NATIVE.voiceAvailable());
+  } catch (e) {
+    return false;
+  }
+};
+/* 읽어 줄 글: 괄호 속 지문·기호를 빼고 소리 내기 좋게 다듬음 */
+const speakable = t => String(t || '').replace(/\([^)]*\)/g, ' ').replace(/https?:\/\/\S+/g, ' ').replace(/[*_#~`>|\[\]]/g, ' ').replace(/[ㅋㅎㅠㅜ]{2,}/g, ' ').replace(/\s+/g, ' ').trim();
+const VOICE_TONE = {
+  sweet: [1.15, 1.0],
+  tsun: [1.2, 1.08],
+  cool: [0.95, 1.0],
+  genki: [1.3, 1.15],
+  lazy: [1.0, 0.85],
+  strict: [0.9, 1.05]
+};
+const speakOut = (text, personality) => {
+  const v = VOICE_TONE[personality] || [1.1, 1.0],
+    t = speakable(text);
+  if (!t) return false;
+  try {
+    if (NATIVE && NATIVE.speak) {
+      NATIVE.speak(t, v[0], v[1]);
+      return true;
+    }
+  } catch (e) {/* 무시 */}
+  return false;
+};
+const speakStop = () => {
+  try {
+    if (NATIVE && NATIVE.speakStop) NATIVE.speakStop();
+  } catch (e) {/* 무시 */}
+};
 const hostOf = u => {
   try {
     return new URL(u).hostname.replace(/^www\./, '');
@@ -1076,28 +1436,49 @@ const FX_ICON = {
 /* 효과는 캐릭터 뒤(장면의 양옆 위쪽)에 놓아 얼굴을 가리지 않는다. [종류, 왼쪽%, 위%, 크기, 지연] */
 const FX_SET = {
   happy: [['sparkle', 6, 8, 30, 0], ['sparkle', 84, 4, 24, .4], ['note', 86, 30, 26, .2]],
+  laugh: [['kk', 4, 6, 26, 0], ['kk', 78, 2, 30, .25], ['sparkle', 86, 34, 20, .5]],
+  excited: [['sparkle', 5, 4, 34, 0], ['sparkle', 82, 2, 30, .2], ['note', 8, 34, 26, .4], ['sparkle', 88, 36, 20, .6]],
+  proud: [['star', 82, 2, 36, 0], ['star', 6, 8, 26, .3], ['hm', 84, 36, 24, .5]],
+  playful: [['note', 84, 4, 30, 0], ['wink', 6, 8, 30, .3]],
   shy: [['heart', 84, 6, 28, 0], ['heart', 6, 12, 22, .3], ['heart', 78, 36, 18, .7]],
+  touched: [['tear', 84, 6, 24, 0], ['sparkle', 6, 8, 26, .3], ['heart', 80, 36, 18, .6]],
   pout: [['anger', 82, 4, 36, 0], ['puff', 6, 14, 24, .3]],
+  angry: [['anger', 82, 2, 40, 0], ['anger', 6, 6, 30, .2], ['puff', 84, 38, 24, .4]],
   worried: [['sweat', 84, 6, 28, 0], ['gloom', 6, 2, 30, .2]],
+  sad: [['tear', 84, 8, 28, 0], ['tear', 8, 14, 22, .4], ['gloom', 6, 0, 26, .2]],
   surprised: [['bang', 85, 0, 42, 0], ['bang', 7, 6, 30, .15]],
+  confused: [['ask', 84, 0, 42, 0], ['ask', 8, 8, 28, .3]],
   sleepy: [['zzz', 74, 4, 26, 0]],
   thinking: [['dots', 76, 6, 30, 0]]
 };
 function MoodFx({
   mood
 }) {
-  const set = FX_SET[mood];
+  const set = FX_SET[MOOD_DEF[mood] && MOOD_DEF[mood].fx || mood];
   if (!set) return null;
   const text = {
     note: ['♪', '#ff6f91'],
     bang: ['!', '#ffb13d'],
     zzz: ['Z z z', '#8f8cf2'],
     dots: ['· · ·', '#9b878d'],
-    puff: ['=3', '#ff4d5e']
+    puff: ['=3', '#ff4d5e'],
+    kk: ['ㅋㅋ', '#ff9f43'],
+    ask: ['?', '#6aa5ff'],
+    star: ['★', '#ffc93d'],
+    hm: ['흥', '#ff8a5c'],
+    wink: ['✦', '#ffb13d']
   };
+  const tear = /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 24 24",
+    width: "100%",
+    height: "100%"
+  }, /*#__PURE__*/React.createElement("path", {
+    d: "M12 2 C12 2 5 12 5 16 a7 7 0 0 0 14 0 C19 12 12 2 12 2z",
+    fill: "#8fd0ff"
+  }));
   return /*#__PURE__*/React.createElement(React.Fragment, null, set.map(([k, x, y, size, delay], i) => /*#__PURE__*/React.createElement("span", {
     key: mood + i,
-    className: 'mood_fx ' + (k === 'blush' || k === 'gloom' ? 'mood_fx_still' : ''),
+    className: 'mood_fx ' + (k === 'blush' || k === 'gloom' ? 'mood_fx_still' : k === 'tear' ? 'mood_fx_drop' : ''),
     style: {
       left: x + '%',
       top: y + '%',
@@ -1107,17 +1488,10 @@ function MoodFx({
       color: text[k] ? text[k][1] : undefined,
       animationDelay: delay + 's'
     }
-  }, text[k] ? text[k][0] : FX_ICON[k])));
+  }, text[k] ? text[k][0] : k === 'tear' ? tear : FX_ICON[k])));
 }
 /* 상황(반응 종류·표정)에 맞는 몸짓 */
-const animOf = r => !r ? 'girl_anim_breathe' : r.kind === 'joy' ? 'girl_anim_jump' : r.pose === 'wave' ? 'girl_anim_tilt' : {
-  happy: 'girl_anim_bounce',
-  shy: 'girl_anim_sway',
-  pout: 'girl_anim_huff',
-  worried: 'girl_anim_droop',
-  surprised: 'girl_anim_startle',
-  sleepy: 'girl_anim_nod'
-}[r.mood] || (r.kind === 'poke' ? 'girl_anim_hop' : 'girl_anim_breathe');
+const animOf = r => !r ? 'girl_anim_breathe' : r.kind === 'joy' ? 'girl_anim_jump' : r.pose === 'wave' ? 'girl_anim_tilt' : r.mood && r.mood !== 'normal' && MOOD_DEF[r.mood] ? MOOD_DEF[r.mood].anim : r.kind === 'poke' ? 'girl_anim_hop' : 'girl_anim_breathe';
 function CharScene({
   char,
   images,
@@ -1125,7 +1499,8 @@ function CharScene({
   speech,
   reaction,
   onPoke,
-  onPat
+  onPat,
+  compact
 }) {
   const g = useRef({
     down: false,
@@ -1169,7 +1544,7 @@ function CharScene({
     s.down = false;
   };
   return /*#__PURE__*/React.createElement("section", {
-    className: "char_scene flex-1 min-h-[372px] flex flex-col",
+    className: 'char_scene flex-1 flex flex-col ' + (compact ? 'min-h-[300px]' : 'min-h-[372px]'),
     "aria-label": `${char.name} 비서`
   }, /*#__PURE__*/React.createElement(SceneBackdrop, {
     bg: bg,
@@ -1410,6 +1785,60 @@ function ChatCard({
     size: 13
   }), "네이버에서 보기")));
 }
+
+/* 주요 뉴스: 머리기사가 몇 초마다 바뀌고, 누르면 목록이 펼쳐짐 */
+function NewsCard({
+  news,
+  now
+}) {
+  const [open, setOpen] = useState(false);
+  if (!news || !news.items.length) return null;
+  const items = news.items.slice(0, 6),
+    cur = items[Math.floor(now / 7000) % items.length];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "soft_card",
+    "aria-label": "주요 뉴스"
+  }, /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => setOpen(!open),
+    "aria-expanded": open,
+    className: "w-full px-3.5 py-2.5 flex items-center gap-3 text-left"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
+    style: {
+      background: '#fff0dc',
+      color: '#e58a1f'
+    }
+  }, /*#__PURE__*/React.createElement(Newspaper, {
+    size: 18
+  })), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 min-w-0 block"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11.5px] tx_sub leading-tight"
+  }, news.topic ? `관심 뉴스 · ${news.topic}` : '주요 뉴스'), /*#__PURE__*/React.createElement("span", {
+    key: cur.title,
+    className: "news_line block text-[13.5px] tx_ink leading-snug"
+  }, cur.title)), /*#__PURE__*/React.createElement(ChevronDown, {
+    size: 17,
+    className: "tx_sub shrink-0",
+    style: {
+      transform: open ? 'rotate(180deg)' : 'none'
+    }
+  })), open && /*#__PURE__*/React.createElement("div", {
+    className: "px-3.5 pb-2.5"
+  }, items.map((x, i) => /*#__PURE__*/React.createElement("button", {
+    key: i,
+    type: "button",
+    onClick: () => openLink(x.url),
+    className: "link_row"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[13.5px] tx_ink leading-snug"
+  }, x.title), /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11px] tx_accent mt-0.5"
+  }, x.source, x.snippet ? ' · ' + x.snippet : ''))), /*#__PURE__*/React.createElement("p", {
+    className: "text-[10.5px] tx_sub mt-1.5"
+  }, "자료: 구글 뉴스 · 누르면 기사가 열려요", ' ', "(잠금 해제 필요)")));
+}
 function HomeView({
   data,
   char,
@@ -1418,6 +1847,7 @@ function HomeView({
   speech,
   reaction,
   weather,
+  news,
   onPoke,
   onPat,
   onOpenSchedule,
@@ -1432,17 +1862,30 @@ function HomeView({
     done = data.tasks.filter(t => t.done).length;
   return /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col gap-3 min-h-full"
-  }, /*#__PURE__*/React.createElement(CharScene, {
+  }, locked && /*#__PURE__*/React.createElement("div", {
+    className: "lock_clock text-center pt-1",
+    "aria-label": "현재 시각"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "lock_clock_time font_display num_tab tx_ink"
+  }, pad2(d.getHours()), /*#__PURE__*/React.createElement("span", {
+    className: "lock_clock_colon"
+  }, ":"), pad2(d.getMinutes())), /*#__PURE__*/React.createElement("p", {
+    className: "text-[16px] tx_sub -mt-1"
+  }, d.getMonth() + 1, "월 ", d.getDate(), "일 ", ['일', '월', '화', '수', '목', '금', '토'][d.getDay()], "요일")), /*#__PURE__*/React.createElement(CharScene, {
     char: char,
     images: images,
     bg: data.bg,
     speech: speech,
     reaction: reaction,
     onPoke: onPoke,
-    onPat: onPat
+    onPat: onPat,
+    compact: locked
   }), weather && /*#__PURE__*/React.createElement(WeatherCard, {
     weather: weather,
     today: today
+  }), /*#__PURE__*/React.createElement(NewsCard, {
+    news: news,
+    now: now
   }), /*#__PURE__*/React.createElement("button", {
     onClick: onOpenSchedule,
     className: "soft_card px-3.5 py-3 text-left flex items-center gap-2.5"
@@ -2360,8 +2803,40 @@ function SettingsView({
   onPickModel,
   onRemoveModel,
   weather,
-  onRegion
+  onRegion,
+  onSetting,
+  onMemo
 }) {
+  const [keyText, setKeyText] = useState(data.settings.aiKey || '');
+  const [models, setModels] = useState(data.settings.aiModel ? [data.settings.aiModel] : []);
+  const [keyMsg, setKeyMsg] = useState('');
+  const [topic, setTopic] = useState(data.settings.newsTopic || '');
+  const checkKey = async e => {
+    if (e) e.preventDefault();
+    const k = keyText.trim();
+    if (!k) {
+      onSetting({
+        aiKey: '',
+        aiModel: ''
+      });
+      setModels([]);
+      setKeyMsg('키를 지웠어요. 폰 기본 AI로 대화해요.');
+      return;
+    }
+    setKeyMsg('확인하는 중…');
+    const r = await gemModels(k);
+    if (!r.ok || !r.models.length) {
+      setKeyMsg(r.ok ? '이 키로 쓸 수 있는 대화 모델이 없어요.' : GEM_ERR[r.status] || `확인하지 못했어요 (${r.status})`);
+      return;
+    }
+    setModels(r.models);
+    const keep = r.models.indexOf(data.settings.aiModel) >= 0 ? data.settings.aiModel : r.models[0];
+    onSetting({
+      aiKey: k,
+      aiModel: keep
+    });
+    setKeyMsg(`연결됐어요. 모델: ${keep}`);
+  };
   const [regionName, setRegionName] = useState(data.region.name);
   const [regionMsg, setRegionMsg] = useState('');
   const saveRegion = async e => {
@@ -2530,7 +3005,128 @@ function SettingsView({
     }
   }, "'다른 앱 위에 표시' 권한이 꺼져 있어요. 이 권한이 있어야 다른 앱을 쓰다가 화면을 꺼도 비서가 나타나요. 스위치를 껐다 켜면 권한 화면이 열려요."), /*#__PURE__*/React.createElement("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, "잠금화면에 다음 일정 제목이 보이니, 남이 보면 안 되는 일정이 있으면 꺼 두세요. 상시 알림이 하나 떠 있고 배터리를 조금 더 써요.")), NATIVE && /*#__PURE__*/React.createElement("div", {
+  }, "잠금화면에 다음 일정 제목이 보이니, 남이 보면 안 되는 일정이 있으면 꺼 두세요. 상시 알림이 하나 떠 있고 배터리를 조금 더 써요.")), NATIVE && /*#__PURE__*/React.createElement("form", {
+    className: "soft_card p-3 flex flex-col gap-2",
+    onSubmit: checkKey
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[15px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(Brain, {
+    size: 20,
+    className: "tx_accent"
+  }), "똑똑한 AI 연결 (Gemini 무료 키)"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[13px] tx_ink leading-snug",
+    role: "status"
+  }, "상태: ", data.settings.aiKey && data.settings.aiModel ? `연결됨 · ${data.settings.aiModel}` : '연결 안 됨 · 폰 기본 AI로 대화 중'), /*#__PURE__*/React.createElement("label", {
+    htmlFor: "ai_key_input",
+    className: "text-[12.5px] tx_sub flex items-center gap-1.5"
+  }, /*#__PURE__*/React.createElement(KeyRound, {
+    size: 14
+  }), "Google AI Studio에서 받은 API 키"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("input", {
+    id: "ai_key_input",
+    type: "password",
+    className: "field_input flex-1 min-w-0 px-4 py-2.5 text-[14px]",
+    autoComplete: "off",
+    placeholder: "키 붙여넣기",
+    value: keyText,
+    onChange: e => setKeyText(e.target.value)
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    className: "main_btn px-4 text-[14px] shrink-0"
+  }, keyText.trim() ? '연결' : '지우기')), models.length > 1 && /*#__PURE__*/React.createElement("label", {
+    className: "text-[12.5px] tx_sub flex items-center gap-2"
+  }, "모델", /*#__PURE__*/React.createElement("select", {
+    className: "field_input flex-1 min-w-0 px-3 py-2 text-[13.5px]",
+    value: data.settings.aiModel,
+    onChange: e => onSetting({
+      aiModel: e.target.value
+    })
+  }, models.map(m => /*#__PURE__*/React.createElement("option", {
+    key: m,
+    value: m
+  }, m)))), keyMsg && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_ink leading-snug",
+    role: "status"
+  }, keyMsg), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => openLink('https://aistudio.google.com/apikey'),
+    className: "sub_btn py-2 text-[13px] rounded-full flex items-center justify-center gap-1"
+  }, /*#__PURE__*/React.createElement(ExternalLink, {
+    size: 13
+  }), "무료 키 받으러 가기 (Google AI Studio)"), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "폰 기본 AI는 작은 모델이라 이해력이 떨어져요. 키를 넣으면 훨씬 큰 모델이 답해서 말귀를 잘 알아듣고 자료 정리도 잘해요. 무료 한도 안에서는 돈이 들지 않아요. 대신 대화 내용이 구글 서버로 전송되고, 무료 등급에서는 구글이 서비스 개선에 쓸 수 있어요. 한도를 넘거나 인터넷이 끊기면 폰 기본 AI가 대신 답해요.")), NATIVE && /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-1"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetting({
+      voiceOut: !data.settings.voiceOut
+    }),
+    "aria-pressed": data.settings.voiceOut,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, /*#__PURE__*/React.createElement(Mic, {
+    size: 20,
+    className: data.settings.voiceOut ? 'tx_accent' : 'tx_sub'
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "말로 대화할 때 소리로 답하기"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.voiceOut
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetting({
+      newsReport: !data.settings.newsReport
+    }),
+    "aria-pressed": data.settings.newsReport,
+    className: "flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, /*#__PURE__*/React.createElement(Newspaper, {
+    size: 20,
+    className: data.settings.newsReport ? 'tx_accent' : 'tx_sub'
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "주요 뉴스 보고 (홈·잠금화면)"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.newsReport
+  })), /*#__PURE__*/React.createElement("form", {
+    className: "flex gap-2 pb-1",
+    onSubmit: e => {
+      e.preventDefault();
+      onSetting({
+        newsTopic: topic.trim()
+      });
+    }
+  }, /*#__PURE__*/React.createElement("input", {
+    className: "field_input flex-1 min-w-0 px-4 py-2.5 text-[14px]",
+    maxLength: 20,
+    "aria-label": "관심 뉴스 주제",
+    placeholder: "관심 주제 (비우면 주요 뉴스)",
+    value: topic,
+    onChange: e => setTopic(e.target.value)
+  }), /*#__PURE__*/React.createElement("button", {
+    type: "submit",
+    disabled: topic.trim() === (data.settings.newsTopic || ''),
+    className: "main_btn px-4 text-[14px] shrink-0"
+  }, "저장")), /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "목소리는 폰의 음성 합성(TTS) 설정을 따라요. 목소리를 바꾸려면 폰 설정 → 일반 → 글자 읽어주기에서 바꿔 주세요.")), /*#__PURE__*/React.createElement("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, /*#__PURE__*/React.createElement("p", {
+    className: "text-[15px] tx_ink flex items-center gap-2"
+  }, /*#__PURE__*/React.createElement(Brain, {
+    size: 20,
+    className: "tx_accent"
+  }), "비서가 기억하는 것 (", (data.memo || []).length, ")"), (data.memo || []).length === 0 ? /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub leading-snug"
+  }, "대화하다가 \"이거 기억해 둬\"라고 하거나, 비서가 알아 두면 좋겠다고 판단한 내용이 여기에 쌓여요.") : (data.memo || []).map((m, i) => /*#__PURE__*/React.createElement("p", {
+    key: i,
+    className: "flex items-start gap-2 text-[13.5px] tx_ink leading-snug"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "flex-1"
+  }, "· ", m), /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => onMemo(i),
+    "aria-label": "이 기억 지우기",
+    className: "tx_sub shrink-0 p-0.5"
+  }, /*#__PURE__*/React.createElement(X, {
+    size: 15
+  }))))), NATIVE && /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-2"
   }, /*#__PURE__*/React.createElement("p", {
     className: "text-[15px] tx_ink flex items-center gap-2"
@@ -2594,7 +3190,11 @@ function ChatView({
   busy,
   draft,
   onSend,
-  onClear
+  onClear,
+  voice,
+  onMic,
+  onToggleVoiceOut,
+  onStopSpeak
 }) {
   const [text, setText] = useState('');
   const endRef = useRef(null);
@@ -2612,7 +3212,9 @@ function ChatView({
     setText('');
     onSend(t);
   };
-  const tips = NATIVE ? ['오늘 일정 알려줘', '내일 날씨 시간별로 알려줘', '오늘 주요 뉴스 찾아줘'] : ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
+  const hearing = voice && voice.state === 'listening',
+    canVoice = voice && voice.ok;
+  const tips = NATIVE ? ['오늘 브리핑해줘', '내일 날씨 시간별로 알려줘', '오늘 주요 뉴스 찾아줘'] : ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
   return /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col gap-2.5 h-full min-h-0"
   }, /*#__PURE__*/React.createElement("section", {
@@ -2639,7 +3241,17 @@ function ChatView({
   })), data.chat.length > 0 && /*#__PURE__*/React.createElement("button", {
     onClick: onClear,
     className: "scene_hint absolute right-3 top-3 px-2.5 py-1 text-[12px]"
-  }, "대화 지우기")), /*#__PURE__*/React.createElement("div", {
+  }, "대화 지우기"), canVoice && /*#__PURE__*/React.createElement("button", {
+    onClick: voice.state === 'speaking' ? onStopSpeak : onToggleVoiceOut,
+    "aria-pressed": data.settings.voiceOut,
+    className: "scene_hint absolute left-3 top-3 px-2.5 py-1 text-[12px] flex items-center gap-1"
+  }, voice.state === 'speaking' ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Square, {
+    size: 12
+  }), "말 멈추기") : data.settings.voiceOut ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Volume2, {
+    size: 13
+  }), "소리로 답함") : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(VolumeX, {
+    size: 13
+  }), "글로만 답함"))), /*#__PURE__*/React.createElement("div", {
     className: "flex-1 min-h-0 overflow-y-auto thin_scroll flex flex-col gap-2 px-0.5",
     role: "log",
     "aria-live": "polite"
@@ -2666,14 +3278,35 @@ function ChatView({
     card: m.card
   }))), busy && /*#__PURE__*/React.createElement("p", {
     className: "chat_bubble chat_bubble_ai self-start px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap"
-  }, draft || '생각하는 중…'), /*#__PURE__*/React.createElement("span", {
+  }, draft || /*#__PURE__*/React.createElement("span", {
+    className: "typing_dots",
+    "aria-label": "답을 쓰는 중"
+  }, /*#__PURE__*/React.createElement("i", null), /*#__PURE__*/React.createElement("i", null), /*#__PURE__*/React.createElement("i", null))), hearing && /*#__PURE__*/React.createElement("p", {
+    className: "chat_bubble chat_bubble_me self-end px-3.5 py-2.5 text-[14.5px] leading-snug",
+    style: {
+      opacity: .75
+    }
+  }, voice.partial || '듣고 있어요… 말씀하세요'), voice && voice.note && !hearing && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12.5px] tx_sub text-center"
+  }, voice.note), /*#__PURE__*/React.createElement("span", {
     ref: endRef
   })), /*#__PURE__*/React.createElement("form", {
     onSubmit: send,
     className: "flex gap-2 shrink-0"
-  }, /*#__PURE__*/React.createElement("input", {
+  }, canVoice && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: onMic,
+    disabled: ai !== 'ready' || busy,
+    "aria-label": hearing ? '듣기 멈추기' : '말로 하기',
+    "aria-pressed": hearing,
+    className: 'mic_btn w-12 flex items-center justify-center shrink-0 ' + (hearing ? 'mic_btn_on' : '')
+  }, hearing ? /*#__PURE__*/React.createElement(MicOff, {
+    size: 20
+  }) : /*#__PURE__*/React.createElement(Mic, {
+    size: 20
+  })), /*#__PURE__*/React.createElement("input", {
     id: "chat_input",
-    className: "field_input flex-1 px-4 py-3 text-[15px]",
+    className: "field_input flex-1 min-w-0 px-4 py-3 text-[15px]",
     placeholder: ai === 'ready' ? `${char.name}에게 말 걸기` : 'AI 대화를 쓸 수 없어요',
     maxLength: 300,
     value: text,
@@ -2742,6 +3375,52 @@ function App() {
     resolve: null
   });
   const pendingCard = useRef(null);
+  const sendChatRef = useRef(null),
+    listenAgainRef = useRef(() => {}),
+    viewRef = useRef('home'),
+    voiceTurn = useRef(false);
+  const [voice, setVoice] = useState({
+    ok: false,
+    state: 'idle',
+    partial: '',
+    note: ''
+  }); // 음성 대화 상태: idle | listening | speaking
+  const [news, setNews] = useState(null); // 홈·잠금화면의 주요 뉴스
+  const newsSeen = useRef((() => {
+    try {
+      return localStorage.getItem('my_biseo_news_seen') || '';
+    } catch (e) {
+      return '';
+    }
+  })());
+  const briefNow = useRef(false),
+    touchRun = useRef({
+      poke: 0,
+      pat: 0,
+      at: 0
+    });
+  const refreshNews = async () => {
+    const st = dataRef.current.settings;
+    if (!st.newsReport) {
+      setNews(null);
+      return;
+    }
+    const items = await fetchHeadlines(st.newsTopic || '');
+    if (items.length) {
+      newsRef.current = {
+        items,
+        topic: st.newsTopic || '',
+        at: Date.now()
+      };
+      setNews(newsRef.current);
+    }
+  };
+  const newsRef = useRef(null);
+  useEffect(() => {
+    refreshNews();
+    const id = setInterval(refreshNews, 30 * MIN);
+    return () => clearInterval(id);
+  }, [data.settings.newsReport, data.settings.newsTopic]);
   const [lock, setLock] = useState({
     enabled: false,
     overlay: false,
@@ -2820,6 +3499,7 @@ function App() {
     }
     alarmRef.current = a;
     setAlarm(a);
+    if (d.settings.sound && d.settings.voiceOut) setTimeout(() => speakOut(a.text, c.personality), 900);
   }, []);
   const completeTask = id => {
     const task = dataRef.current.tasks.find(t => t.id === id);
@@ -2887,13 +3567,35 @@ function App() {
     const todays = d.tasks.filter(x => x.date === today);
     const roll = Math.random(),
       cand = [];
+    /* 새 주요 뉴스가 있거나 잠금화면이 막 켜졌으면 먼저 보고한다 */
+    const nw = newsRef.current,
+      head = nw && d.settings.newsReport ? nw.items[0] : null,
+      cc = activeOf(d);
+    if (head && cc && (head.title !== newsSeen.current || briefNow.current)) {
+      const fresh = head.title !== newsSeen.current;
+      briefNow.current = false;
+      newsSeen.current = head.title;
+      try {
+        localStorage.setItem('my_biseo_news_seen', head.title);
+      } catch (e) {/* 무시 */}
+      const casual = speechOf(cc) === 'casual';
+      say((fresh ? casual ? `${d.callName}, 새 뉴스야. ` : `${d.callName}, 새 소식 보고드려요. ` : casual ? '지금 주요 뉴스는 이거야. ' : '지금 주요 뉴스예요. ') + `「${head.title}」`, 16000, 'idle');
+      react({
+        kind: 'idle',
+        mood: fresh ? 'surprised' : 'normal',
+        pose: 'idle'
+      }, 5000);
+      return;
+    }
+    briefNow.current = false;
     if (next && dueTs(next) - t <= 30 * MIN) cand.push(['near', 'surprised', 'idle', next, Math.max(1, Math.ceil((dueTs(next) - t) / MIN))]);
-    if (late.length) cand.push(['missed', 'worried', 'idle', late[0]]);
-    if (todays.length && todays.every(x => x.done)) cand.push(['clear', 'happy', 'idle']);
+    if (late.length) cand.push(['missed', Math.random() < 0.5 ? 'worried' : 'sad', 'idle', late[0]]);
+    if (todays.length && todays.every(x => x.done)) cand.push(['clear', Math.random() < 0.5 ? 'proud' : 'excited', 'idle']);
     if (hr >= 5 && hr < 10) cand.push(['morning', 'happy', 'wave']);
     if (hr >= 12 && hr < 13) cand.push(['lunch', 'happy', 'idle']);
     if (hr >= 23 || hr < 5) cand.push(['night', 'sleepy', 'idle']);
-    const c = cand.length && roll < 0.7 ? cand[Math.floor(Math.random() * cand.length)] : ['greet', roll > 0.85 ? 'happy' : 'normal', 'idle'];
+    const idleMoods = hr >= 23 || hr < 6 ? ['sleepy', 'normal', 'thinking'] : ['normal', 'happy', 'playful', 'thinking', 'proud', 'cheer', 'normal'];
+    const c = cand.length && roll < 0.7 ? cand[Math.floor(Math.random() * cand.length)] : ['greet', idleMoods[Math.floor(Math.random() * idleMoods.length)], 'idle'];
     say(line(c[0], c[3], c[4]), 10000, 'idle');
     if (c[1] !== 'normal') react({
       kind: 'idle',
@@ -2990,24 +3692,46 @@ function App() {
 
   /* ---------- 터치 반응 ---------- */
   const char = activeOf(data);
+  const touchStep = key => {
+    const r = touchRun.current,
+      t = Date.now();
+    if (t - r.at > 5000) {
+      r.poke = 0;
+      r.pat = 0;
+    }
+    r.at = t;
+    return r[key]++;
+  };
+  const POKE_MORE = {
+    polite: ['자꾸 그러시면 곤란해요!', '간지러워요, 그만요!', '저 지금 일하는 중이거든요?', '한 번만 더 누르시면 삐질 거예요.'],
+    casual: ['아, 자꾸 왜 그래!', '간지럽다니까!', '나 지금 일하는 중이거든?', '한 번만 더 누르면 진짜 삐진다.']
+  };
+  const PAT_MORE = {
+    polite: ['계속 쓰다듬으시면 졸려요…', '기분 좋아요. 조금만 더요.', '이러다 일 못 하겠어요.'],
+    casual: ['계속 그러면 졸려…', '기분 좋다. 조금만 더.', '이러다 일 못 하겠어.']
+  };
   const onPoke = () => {
-    const p = personalityOf(char.personality);
+    const n = touchStep('poke'),
+      seq = POKE_MOODS[char.personality] || POKE_MOODS.sweet,
+      mood = seq[Math.min(n, seq.length - 1)];
     react({
       kind: 'poke',
-      mood: p.pokeMood,
+      mood,
       pose: 'idle'
-    }, 1600);
-    say(line('poke'), 4000);
+    }, 1900);
+    say(n >= 2 ? pick(POKE_MORE[speechOf(char) === 'casual' ? 'casual' : 'polite']) : line('poke'), 4000);
     beep('poke');
   };
   const onPat = () => {
-    const p = personalityOf(char.personality);
+    const n = touchStep('pat'),
+      seq = PAT_MOODS[char.personality] || PAT_MOODS.sweet,
+      mood = seq[n % seq.length];
     react({
       kind: 'pat',
-      mood: p.patMood,
-      pose: 'shy'
-    }, 2600);
-    say(line('pat'), 4500);
+      mood,
+      pose: mood === 'shy' ? 'shy' : 'idle'
+    }, 2800);
+    say(n >= 2 ? pick(PAT_MORE[speechOf(char) === 'casual' ? 'casual' : 'polite']) : line('pat'), 4500);
     beep('pat');
   };
 
@@ -3161,7 +3885,7 @@ function App() {
       };
       window.__biseoAiStatus = apply;
       window.__biseoAiPart = (id, text) => {
-        if (aiReq.current.id === id) setDraft(stripMood(text).text.split('\n').filter(l => !/^\s*\[일정/.test(l)).join('\n'));
+        if (aiReq.current.id === id) setDraft(String(text || '').split('\n').map(l => l.replace(/^\s*\[[a-z]*\]?\s*/, '')).filter(l => l && !/^\s*\[/.test(l)).join('\n'));
       };
       window.__biseoAiDone = (id, ok, text) => {
         const r = aiReq.current;
@@ -3179,6 +3903,16 @@ function App() {
       window.__biseoLock = () => {
         setView('home');
         setEditing(null);
+        briefNow.current = true;
+        speechRef.current = {
+          ...speechRef.current,
+          until: 0
+        };
+        const nw = newsRef.current;
+        if (!nw || Date.now() - nw.at > 5 * MIN) {
+          refreshNews();
+          refreshWeather();
+        }
       };
       try {
         apply(NATIVE.aiStatus());
@@ -3204,7 +3938,6 @@ function App() {
       alive = false;
     };
   }, []);
-  const MOODS = ['normal', 'happy', 'shy', 'pout', 'worried', 'surprised'];
   const stripMood = t => {
     const m = /^\s*\[(\w+)\]\s*/.exec(t || '');
     return m ? {
@@ -3215,18 +3948,50 @@ function App() {
       text: (t || '').replace(/^\s*\[\w*$/, '')
     };
   };
+  /* 답을 줄마다 표정이 붙은 말풍선 조각으로 나눈다: "[happy] 좋아요\n[worried] 근데…" → 두 조각 */
+  const splitMoods = t => {
+    const segs = [];
+    String(t || '').split('\n').forEach(ln => {
+      const m = /^\s*\[([a-z]+)\]\s*(.*)$/.exec(ln),
+        body = (m ? m[2] : ln).trim();
+      if (m && MOODS.indexOf(m[1]) >= 0) {
+        if (body) segs.push({
+          mood: m[1],
+          text: body
+        });
+        return;
+      }
+      if (!body) return;
+      if (segs.length) segs[segs.length - 1].text += '\n' + body;else segs.push({
+        mood: 'normal',
+        text: body
+      });
+    });
+    while (segs.length > 4) {
+      const last = segs.pop();
+      segs[segs.length - 1].text += '\n' + last.text;
+    }
+    return segs;
+  };
   const taskLine = t => `${t.date} ${t.time} ${t.title} (${t.done ? '완료' : t.missed ? '놓침' : '예정'})`;
-  const sendChat = async text => {
+  const POSE_OF = {
+    happy: 'wave',
+    excited: 'wave',
+    cheer: 'wave'
+  };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const sendChat = async (text, viaVoice) => {
     const d = dataRef.current,
       c = activeOf(d),
       sample = sampleRef.current;
     if (!c || chatBusy || !NATIVE && !sample) return;
     const p = personalityOf(c.personality),
       nowD = new Date();
+    voiceTurn.current = !!viaVoice;
     const hist = [...(d.chat || []), {
       role: 'user',
       content: text
-    }].slice(-30);
+    }].slice(-40);
     update(prev => ({
       ...prev,
       chat: hist
@@ -3236,7 +4001,7 @@ function App() {
     const rules = [`너는 '${c.name}'라는 이름의 개인 비서 캐릭터다. 성격은 '${p.label}'(${p.desc})이고 사용자를 '${d.callName}'(이)라고 부른다.`, `말투: 반드시 ${speechOf(c) === 'casual' ? '반말' : '존댓말'}만 쓴다. 예시: ${linesOf(c).greet.concat(linesOf(c).praise).map(x => fillLine(x, d.callName, {
       title: '회의',
       time: '15:00'
-    })).join(' / ')}`, '규칙: 한국어로 1~3문장만, 위 말투를 끝까지 유지한다. 답변 맨 앞에 표정 태그 [normal] [happy] [shy] [pout] [worried] [surprised] 중 하나를 꼭 붙인다.', '일정을 추가·확인·완료해 달라는 말에는 반드시 도구를 써서 실제로 처리한 뒤 결과를 말한다. 시각이 분명하지 않으면 도구를 쓰지 말고 몇 시인지 되묻는다. 시각은 24시간제 HH:MM, 날짜는 YYYY-MM-DD로 넘긴다(내일·모레·다음 주 같은 말은 아래 지금 날짜를 기준으로 계산).', '일정과 무관한 잡담, 고민 상담, 간단한 질문에도 비서로서 성의 있게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 비서 일로 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`].join('\n');
+    })).join(' / ')}`, `규칙: 한국어로, 메신저로 대화하듯 자연스럽게 1~3문장으로 말하고 위 말투를 끝까지 유지한다. 줄 맨 앞에 표정 태그를 꼭 붙이고, 감정이 바뀌면 줄을 바꿔 다른 태그로 시작한다(최대 3줄). 태그: ${MOODS.map(m => `[${m}] ${MOOD_DEF[m].ko}`).join(', ')}`, '일정을 추가·확인·완료해 달라는 말에는 반드시 도구를 써서 실제로 처리한 뒤 결과를 말한다. 시각이 분명하지 않으면 도구를 쓰지 말고 몇 시인지 되묻는다. 시각은 24시간제 HH:MM, 날짜는 YYYY-MM-DD로 넘긴다(내일·모레·다음 주 같은 말은 아래 지금 날짜를 기준으로 계산).', '일정과 무관한 잡담, 고민 상담, 간단한 질문에도 비서로서 성의 있게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 비서 일로 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`].join('\n');
     let msgs = hist.slice(-12).map(m => ({
       role: m.role,
       content: m.content
@@ -3330,17 +4095,36 @@ function App() {
     }];
     let answer = '';
     if (NATIVE) {
-      /* 폰 내장 AI 는 도구 호출 대신 약속한 형식의 줄([일정추가]·[일정완료])로 일정을 처리한다 */
-      const sys = rules.replace(/일정을 추가·확인·완료해 달라는 말에는[^\n]*/, "일정을 추가해 달라고 하면 답변 마지막 줄에 정확히 '[일정추가] 제목|HH:MM|YYYY-MM-DD' 한 줄을 덧붙인다(오늘이면 날짜는 today, 내일이면 tomorrow 라고 써도 된다). 일정을 끝냈다고 하면 마지막 줄에 '[일정완료] 제목' 한 줄을 덧붙인다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.");
+      const cloud = d.settings.aiKey && d.settings.aiModel ? {
+        key: d.settings.aiKey,
+        model: d.settings.aiModel
+      } : null;
+      const casual = speechOf(c) === 'casual';
+      /* 폰에서는 도구 호출 대신 약속한 형식의 줄([일정추가] 등)로 일을 처리한다 */
+      const sys = [`너는 '${c.name}'라는 이름의 개인 비서다. 성격은 '${p.label}'(${p.desc})이고 사용자를 '${d.callName}'(이)라고 부른다. 기계나 AI처럼 말하지 않고, 이 성격을 가진 실제 사람처럼 말한다.`, `말투: 반드시 ${casual ? '반말' : '존댓말'}만 쓴다. 예시: ${linesOf(c).greet.concat(linesOf(c).praise).map(x => fillLine(x, d.callName, {
+        title: '회의',
+        time: '15:00'
+      })).join(' / ')}`, '대화 방식: 메신저로 수다 떨듯 자연스럽고 짧게 말한다. 먼저 상대 말에 감정으로 반응하고(맞장구·놀람·걱정·농담), 필요한 내용을 말하고, 가끔은 되묻거나 한마디 덧붙인다. 앞에서 한 말과 같은 표현을 되풀이하지 않는다. 보통 1~3문장, 설명이 필요할 때만 더 길게. 목록 기호·별표·이모지는 쓰지 않는다(소리 내어 읽어 주기 때문).', `표정: 줄 맨 앞에 표정 태그를 꼭 붙인다. 감정이 바뀌면 줄을 바꿔 다른 태그로 시작한다(최대 3줄). 쓸 수 있는 태그: ${MOODS.map(m => `[${m}] ${MOOD_DEF[m].ko}`).join(', ')}. 내용에 맞게 다양하게 고르고 [normal]만 계속 쓰지 않는다.`, "일정: 추가해 달라고 하면 마지막 줄에 '[일정추가] 제목|HH:MM|YYYY-MM-DD'(오늘이면 today, 내일이면 tomorrow 도 됨), 끝냈다고 하면 '[일정완료] 제목', 지워 달라고 하면 '[일정삭제] 제목' 한 줄을 덧붙인다. '30분 뒤' 같은 말은 아래 지금 시각으로 계산한다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.", "기억: 사용자에 대해 오래 알아 둘 만한 사실(이름, 좋아하는 것, 습관, 가족, 일, 건강상 주의점 등)을 새로 알게 되었거나 기억해 달라고 하면 마지막에 '[기억] 한 문장' 한 줄을 덧붙인다. 이미 기억하는 내용은 다시 적지 않는다.", "정보 찾기: 날씨·뉴스·사실 정보는 '[찾아본 자료]'가 있으면 그 자료를 근거로 핵심을 정리해 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료 목록은 화면에 따로 보이니 주소는 말하지 않는다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.", '고민 상담이나 잡담에도 비서로서 성의 있게, 사람답게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`, `기억하고 있는 것: ${(d.memo || []).length ? d.memo.join(' / ') : '아직 없음'}`].join('\n');
       const talk = hist.slice(-7, -1).map(m => (m.role === 'user' ? '사용자: ' : '비서: ') + m.content).join('\n');
-      const askNative = (system, prompt) => new Promise(resolve => {
+      const askNano = prompt => new Promise(resolve => {
+        let st = 'none';
+        try {
+          st = NATIVE.aiStatus();
+        } catch (e) {/* 무시 */}
+        if (st !== 'ready') {
+          resolve({
+            ok: false,
+            text: '폰 기본 AI가 준비되지 않았어요.'
+          });
+          return;
+        }
         const id = 'q' + Date.now() + Math.floor(Math.random() * 1000);
         aiReq.current = {
           id,
           resolve
         };
         try {
-          NATIVE.aiAsk(id, system, prompt);
+          NATIVE.aiAsk(id, sys, prompt);
         } catch (e) {
           resolve({
             ok: false,
@@ -3348,37 +4132,54 @@ function App() {
           });
         }
       });
-      /* 정보 찾기: 폰 AI 는 인터넷을 못 쓰므로, 앱이 날씨·뉴스·백과 자료를 받아 와 답의 근거로 건넨다 */
+      /* 똑똑한 AI(키가 있을 때) → 안 되면 폰 기본 AI */
+      const ask = async facts => {
+        const last = (facts ? '[찾아본 자료]\n' + facts.slice(0, cloud ? 3500 : 1300) + '\n\n' : '') + (cloud ? text : '사용자: ' + text);
+        if (cloud) {
+          const r = await gemAsk(cloud.model, cloud.key, sys, hist.slice(-17, -1).map(m => ({
+            role: m.role,
+            content: m.content
+          })).concat([{
+            role: 'user',
+            content: last
+          }]));
+          if (r.ok) return r;
+          const nano = await askNano((talk ? '[이전 대화]\n' + talk + '\n\n' : '') + (facts ? '[찾아본 자료]\n' + facts.slice(0, 1300) + '\n\n' : '') + '사용자: ' + text);
+          return nano.ok ? nano : r;
+        }
+        return await askNano((talk ? '[이전 대화]\n' + talk + '\n\n' : '') + last);
+      };
       let card = null; // 찾아본 자료를 대화창에 그대로 보여 주는 카드
       const dayOff = /글피/.test(text) ? 3 : /모레/.test(text) ? 2 : /내일/.test(text) ? 1 : 0;
       const gather = async (kind, q) => {
         setDraft('찾아보는 중…');
-        if (kind === 'weather') {
+        if (kind === 'weather' || kind === 'brief') {
           let region = d.region;
-          if (q) {
+          if (q && kind === 'weather') {
             const r = await geocode(q);
             if (r) region = r;
           }
-          const w = await fetchWeather(region);
-          if (!w) return '';
-          const today = dateKey(new Date()),
+          const w = await fetchWeather(region),
+            today = dateKey(new Date()),
             date = addDays(today, dayOff);
-          card = {
+          if (w) card = {
             kind: 'weather',
             name: w.name,
             date,
             day: w.days.find(x => x.date === date) || null,
             hours: hoursOf(w, date, today)
           };
-          return weatherText(w, today, date);
+          if (kind === 'weather') return w ? weatherText(w, today, date) : '';
+          const heads = await fetchHeadlines(d.settings.newsTopic || '');
+          return [w && weatherText(w, today, date), heads.length && '[주요 뉴스]\n' + heads.slice(0, 6).map(x => `- ${x.title} (${x.source})`).join('\n')].filter(Boolean).join('\n');
         }
         if (kind === 'news') {
-          const items = await newsSearch(q);
+          const items = q ? await newsSearch(q) : await fetchHeadlines(d.settings.newsTopic || '');
           if (items.length) card = {
             kind: 'links',
-            q,
+            q: q || '주요 뉴스',
             label: '뉴스',
-            items
+            items: items.slice(0, 6)
           };
           return items.map(x => `- ${x.title} (${x.source}${x.snippet ? ', ' + x.snippet : ''})`).join('\n');
         }
@@ -3399,40 +4200,43 @@ function App() {
       };
       const cleanQ = x => x.replace(/(좀|한번|제발|혹시)\s*/g, '').replace(/(에 대해서?|에 관해서?|이 뭐야|가 뭐야|뭐야|뭔지|누구야|어디야|언제야)/g, ' ').replace(/(찾아|검색해|검색|알아봐|알아 봐|알려|조사해|확인해|추천해|보여)\s*(줘|주세요|줄래|봐|봐줘|봐 줘)?[.!?~]*\s*$/g, '').replace(/[?!.~]+$/g, '').replace(/\s+/g, ' ').trim();
       let facts = '';
-      if (/날씨|기온|우산|비\s?(가|는|도)?\s?(와|오|올|내)|눈\s?(이|은|도)?\s?(와|오|올|내)|더워|추워|덥|춥/.test(text)) {
+      if (/브리핑|오늘 어때|하루 요약|보고해/.test(text)) facts = await gather('brief', '');else if (/날씨|기온|우산|비\s?(가|는|도)?\s?(와|오|올|내)|눈\s?(이|은|도)?\s?(와|오|올|내)|더워|추워|덥|춥/.test(text)) {
         const pm = /([가-힣A-Za-z]{2,10})\s*(?:의|은|는|에|쪽)?\s*날씨/.exec(text);
         facts = await gather('weather', pm && !/^(오늘|내일|모레|글피|이번|주말|지금|현재|요즘|이번주|다음주|오늘의|내일의|시간별|시간대별)$/.test(pm[1]) ? pm[1] : '');
-      } else if (/뉴스|소식|속보|기사/.test(text)) facts = await gather('news', cleanQ(text.replace(/뉴스|소식|속보|기사/g, ' ')) || '오늘 주요');else if (/찾아|검색|알아봐|알아 봐|조사|뭐야|누구야|알려|추천|맛집|가격|얼마|어디|언제|영업|방법|어떻게|후기|순위|주가|환율|결과|스코어/.test(text) && !/일정|스케줄|할 일|약속|알림|기분|힘들|지치/.test(text)) {
+      } else if (/뉴스|소식|속보|기사/.test(text)) {
+        const q = cleanQ(text.replace(/뉴스|소식|속보|기사/g, ' ')).replace(/^(오늘|요즘|최근|지금)?\s*(주요|중요한|새로운|최신)?$/, '');
+        facts = await gather('news', q);
+      } else if (/찾아|검색|알아봐|알아 봐|조사|뭐야|누구야|알려|추천|맛집|가격|얼마|어디|언제|영업|방법|어떻게|후기|순위|주가|환율|결과|스코어/.test(text) && !/일정|스케줄|할 일|약속|알림|기분|힘들|지치|기억/.test(text)) {
         const q = cleanQ(text);
         if (q.length >= 2) facts = await gather('search', q);
       }
-      const sysTools = sys + "\n정보 찾기: 날씨·뉴스·사실 정보는 아래 '[찾아본 자료]'가 있으면 그 자료만 근거로 핵심을 정리해 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료 목록은 화면에 따로 보여 주니 주소는 말하지 않는다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.";
-      const promptOf = f => (talk ? '[이전 대화]\n' + talk + '\n\n' : '') + (f ? '[찾아본 자료]\n' + f.slice(0, 1400) + '\n\n' : '') + '사용자: ' + text;
       setDraft('');
       const noFacts = () => ({
         ok: true,
-        text: card ? '[worried] 요약할 자료는 가져오지 못했어요. 아래 버튼으로 바로 찾아보실 수 있어요.' : '[worried] 찾아봤는데 자료를 가져오지 못했어요. 인터넷 연결을 확인해 주세요.'
+        text: card ? '[sorry] 요약할 자료는 가져오지 못했어요. 아래 버튼으로 바로 찾아보실 수 있어요.' : '[worried] 찾아봤는데 자료를 가져오지 못했어요. 인터넷 연결을 확인해 주세요.'
       });
-      let res = await askNative(sysTools, promptOf(facts));
-      const want = res.ok && !facts ? /^\s*\[(검색|뉴스|날씨)\]\s*(.*)$/m.exec(res.text) : null;
+      let res = await ask(facts);
+      const want = res.ok && !facts ? /^\s*(?:\[[a-z]+\]\s*)?\[(검색|뉴스|날씨)\]\s*(.*)$/m.exec(res.text) : null;
       if (want) {
         // AI 가 찾아봐야 한다고 판단 → 찾아서 한 번 더 묻는다
         facts = await gather(want[1] === '날씨' ? 'weather' : want[1] === '뉴스' ? 'news' : 'search', cleanQ(want[2]) || cleanQ(text));
         setDraft('');
-        res = facts ? await askNative(sysTools, promptOf(facts)) : noFacts();
+        res = facts ? await ask(facts) : noFacts();
       }
       if (res.ok) res = {
         ok: true,
-        text: res.text.split('\n').filter(ln => !/^\s*\[(검색|뉴스|날씨)\]/.test(ln)).join('\n').trim() || '[worried] 그 내용은 찾지 못했어요.'
+        text: res.text.split('\n').filter(ln => !/^\s*(?:\[[a-z]+\]\s*)?\[(검색|뉴스|날씨)\]/.test(ln)).join('\n').trim() || '[confused] 그 내용은 찾지 못했어요.'
       };
       if (!res.ok && card) res = {
         ok: true,
-        text: '[worried] 정리는 못 했지만 찾은 자료는 아래에 있어요.'
+        text: '[sorry] 정리는 못 했지만 찾은 자료는 아래에 있어요.'
       };
       pendingCard.current = card;
       if (!res.ok) answer = '[worried] ' + res.text;else {
-        const notes = [];
-        answer = res.text.split('\n').filter(ln => {
+        const notes = [],
+          findTask = key => dataRef.current.tasks.find(x => key && (x.title.indexOf(key) >= 0 || key.indexOf(x.title) >= 0));
+        answer = res.text.split('\n').filter(raw => {
+          const ln = raw.replace(/^\s*\[[a-z]+\]\s*(?=\[)/, '');
           const a = /^\s*\[일정추가\]\s*(.+?)\s*\|\s*(\d{1,2}):(\d{2})\s*(?:\|\s*(\d{4}-\d{2}-\d{2}|today|tomorrow)\s*)?$/.exec(ln);
           if (a) {
             const time = pad2(Number(a[2])) + ':' + a[3],
@@ -3459,6 +4263,21 @@ function App() {
             }));
             return false;
           }
+          const del = /^\s*\[일정삭제\]\s*(.+?)\s*$/.exec(ln);
+          if (del) {
+            const t = findTask(del[1]);
+            if (t) deleteTask(t.id);else notes.push('(지울 일정을 찾지 못했어요)');
+            return false;
+          }
+          const mem = /^\s*\[기억\]\s*(.+?)\s*$/.exec(ln);
+          if (mem) {
+            const fact = mem[1].slice(0, 80);
+            update(prev => (prev.memo || []).indexOf(fact) >= 0 ? prev : {
+              ...prev,
+              memo: [...(prev.memo || []), fact].slice(-40)
+            });
+            return false;
+          }
           return true;
         }).concat(notes).join('\n').trim();
       }
@@ -3480,28 +4299,156 @@ function App() {
         } else if (e && e.code === 'rate_limited') answer = '[worried] 지금은 대화 요청이 많아요. 잠시 뒤에 다시 말을 걸어 주세요.';else answer = e && e.text || '[worried] 답을 가져오지 못했어요. 잠시 뒤에 다시 시도해 주세요.';
       }
     }
-    const out = stripMood(answer),
-      cardNow = pendingCard.current;
+    const cardNow = pendingCard.current;
     pendingCard.current = null;
-    update(prev => ({
-      ...prev,
-      chat: [...(prev.chat || []), cardNow ? {
-        role: 'assistant',
-        content: out.text || '…',
-        card: cardNow
-      } : {
-        role: 'assistant',
-        content: out.text || '…'
-      }].slice(-30)
-    }));
-    react({
-      kind: 'talk',
-      mood: out.mood,
-      pose: out.mood === 'happy' ? 'wave' : out.mood === 'shy' ? 'shy' : 'idle'
-    }, 6000);
+    let segs = splitMoods(answer);
+    if (!segs.length) segs = [{
+      mood: 'confused',
+      text: '…'
+    }];
+    /* 표정이 바뀌는 줄마다 말풍선을 나눠 차례로 보여 준다 */
+    for (let i = 0; i < segs.length; i++) {
+      const sg = segs[i],
+        isLast = i === segs.length - 1;
+      if (i > 0) await sleep(Math.min(1600, 500 + segs[i - 1].text.length * 22));
+      update(prev => ({
+        ...prev,
+        chat: [...(prev.chat || []), isLast && cardNow ? {
+          role: 'assistant',
+          content: sg.text,
+          card: cardNow
+        } : {
+          role: 'assistant',
+          content: sg.text
+        }].slice(-40)
+      }));
+      react({
+        kind: 'talk',
+        mood: sg.mood,
+        pose: POSE_OF[sg.mood] || 'idle'
+      }, 6500);
+    }
     setChatBusy(false);
     setDraft('');
+    if (voiceTurn.current) {
+      // 말로 물었으면 말로 답하고, 이어서 다시 듣는다
+      if (!(dataRef.current.settings.voiceOut && speakOut(segs.map(x => x.text).join(' '), c.personality))) listenAgain();else setVoice(v => ({
+        ...v,
+        state: 'speaking'
+      }));
+    }
   };
+  sendChatRef.current = sendChat;
+
+  /* ---------- 음성 대화 ---------- */
+  const startListen = () => {
+    try {
+      speakStop();
+      setVoice(v => ({
+        ...v,
+        state: 'listening',
+        partial: '',
+        note: ''
+      }));
+      NATIVE.voiceStart();
+    } catch (e) {
+      setVoice(v => ({
+        ...v,
+        state: 'idle',
+        note: '음성 인식을 시작하지 못했어요.'
+      }));
+    }
+  };
+  const listenAgain = () => {
+    if (voiceTurn.current && viewRef.current === 'chat') setTimeout(startListen, 350);
+  };
+  listenAgainRef.current = listenAgain;
+  const onMic = () => {
+    if (voice.state === 'listening') {
+      voiceTurn.current = false;
+      try {
+        NATIVE.voiceStop();
+      } catch (e) {/* 무시 */}
+      setVoice(v => ({
+        ...v,
+        state: 'idle'
+      }));
+    } else startListen();
+  };
+  const stopSpeak = () => {
+    voiceTurn.current = false;
+    speakStop();
+    setVoice(v => ({
+      ...v,
+      state: 'idle'
+    }));
+  };
+  useEffect(() => {
+    if (!NATIVE || !NATIVE.voiceStart) return undefined;
+    setVoice(v => ({
+      ...v,
+      ok: voiceOk()
+    }));
+    const WHY = {
+      nomatch: '말소리를 듣지 못했어요. 마이크 버튼을 눌러 다시 말해 주세요.',
+      permission: '마이크 권한이 필요해요. 권한을 허용한 뒤 다시 눌러 주세요.',
+      network: '음성 인식에 인터넷이 필요해요. 연결을 확인해 주세요.',
+      unavailable: '이 폰에서 음성 인식을 쓸 수 없어요.'
+    };
+    window.__biseoVoice = (kind, text) => {
+      if (kind === 'partial') setVoice(v => ({
+        ...v,
+        partial: text
+      }));else if (kind === 'final') {
+        setVoice(v => ({
+          ...v,
+          state: 'idle',
+          partial: ''
+        }));
+        const t = String(text || '').trim();
+        if (t) sendChatRef.current(t, true);else voiceTurn.current = false;
+      } else if (kind === 'error') {
+        voiceTurn.current = false;
+        setVoice(v => ({
+          ...v,
+          state: 'idle',
+          partial: '',
+          note: WHY[text] || '음성 인식 중 문제가 생겼어요. 다시 시도해 주세요.'
+        }));
+      }
+    };
+    window.__biseoSpeak = state => {
+      if (state === 'start') setVoice(v => ({
+        ...v,
+        state: 'speaking'
+      }));else {
+        setVoice(v => v.state === 'speaking' ? {
+          ...v,
+          state: 'idle'
+        } : v);
+        listenAgainRef.current();
+      }
+    };
+    return () => {
+      window.__biseoVoice = null;
+      window.__biseoSpeak = null;
+    };
+  }, []);
+  useEffect(() => {
+    viewRef.current = view;
+    if (view !== 'chat' && NATIVE && NATIVE.voiceStop) {
+      voiceTurn.current = false;
+      try {
+        NATIVE.voiceStop();
+      } catch (e) {/* 무시 */}
+      speakStop();
+      setVoice(v => v.state === 'idle' ? v : {
+        ...v,
+        state: 'idle',
+        partial: ''
+      });
+    }
+  }, [view]);
 
   /* ---------- 설정 ---------- */
   const toggleNotif = async () => {
@@ -3609,7 +4556,7 @@ function App() {
     className: "text-[22px] tx_ink leading-tight truncate"
   }, char.name), /*#__PURE__*/React.createElement("p", {
     className: "text-[12.5px] tx_sub leading-tight"
-  }, personalityOf(char.personality).label, " 비서 · ", data.callName, " 담당")), /*#__PURE__*/React.createElement("span", {
+  }, personalityOf(char.personality).label, " 비서 · ", data.callName, " 담당")), !locked && /*#__PURE__*/React.createElement("span", {
     className: "font_display text-[22px] tx_ink num_tab shrink-0"
   }, pad2(clock.getHours()), ":", pad2(clock.getMinutes()))), /*#__PURE__*/React.createElement("main", {
     className: "flex-1 min-h-0 overflow-y-auto thin_scroll px-4 py-3"
@@ -3642,6 +4589,7 @@ function App() {
     speech: speech,
     reaction: reaction,
     weather: weather,
+    news: news,
     onPoke: onPoke,
     onPat: onPat,
     onOpenSchedule: () => {
@@ -3658,13 +4606,23 @@ function App() {
     char: char,
     images: images,
     reaction: reaction,
-    ai: ai,
+    ai: NATIVE && data.settings.aiKey && data.settings.aiModel ? 'ready' : ai,
     busy: chatBusy,
     draft: draft,
     onSend: sendChat,
     onClear: () => update(p => ({
       ...p,
       chat: []
+    })),
+    voice: voice,
+    onMic: onMic,
+    onStopSpeak: stopSpeak,
+    onToggleVoiceOut: () => update(p => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        voiceOut: !p.settings.voiceOut
+      }
     }))
   }) : shownView === 'schedule' ? /*#__PURE__*/React.createElement(ScheduleView, {
     data: data,
@@ -3709,6 +4667,17 @@ function App() {
     aiNative: aiNative,
     weather: weather,
     onRegion: setRegion,
+    onSetting: patch => update(p => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        ...patch
+      }
+    })),
+    onMemo: i => update(p => ({
+      ...p,
+      memo: (p.memo || []).filter((_, k) => k !== i)
+    })),
     onToggleLock: () => {
       try {
         NATIVE.setLockScreen(!lock.enabled);
