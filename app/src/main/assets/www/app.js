@@ -55,7 +55,8 @@ const {
   Brain,
   KeyRound,
   Square,
-  Footprints
+  Footprints,
+  Pin
 } = LucideReact;
 const STORAGE_KEY = 'my_biseo_v1';
 const IMAGE_KEY = 'my_biseo_img_';
@@ -545,6 +546,8 @@ const freshData = () => ({
     lon: 126.978
   },
   memo: [],
+  notes: [],
+  eng: null,
   settings: {
     sound: true,
     notif: false,
@@ -557,7 +560,11 @@ const freshData = () => ({
     steps: false,
     stepGoal: 8000,
     walkRemind: true,
-    walkEvery: 60
+    walkEvery: 60,
+    morningBrief: true,
+    eng: true,
+    engHour: 20,
+    engAlarm: true
   }
 });
 function loadData() {
@@ -573,6 +580,8 @@ function loadData() {
       ...(d.settings || {})
     };
     d.memo = Array.isArray(d.memo) ? d.memo.filter(x => typeof x === 'string').slice(-40) : [];
+    d.eng = d.eng ? engFix(d.eng) : null;
+    d.notes = Array.isArray(d.notes) ? d.notes.filter(x => x && typeof x.text === 'string' && x.text).slice(-5) : [];
     const today = dateKey(new Date());
     d.tasks = (d.tasks || []).filter(t => t.date >= today || !t.done && !t.missed); // 지난 날짜의 끝난 일정은 정리
     d.chars = (d.chars || []).filter(c => c.kind === 'image').map(c => ({
@@ -662,6 +671,797 @@ function StepCard({
     }
   }))));
 }
+/* ---------- 매일 영어: 그림(이모지) 단어 5개 + 자주 쓰는 문형 5개, 저녁 테스트, 틀린 것은 다음 날 복습 ----------
+   단어: 영어|뜻|그림|그림이 떠오르는 장면 문장   ·   문형: 문형|뜻|예문|예문 해석
+   번호(순서)로 진도를 기억하므로 새 항목은 반드시 맨 뒤에 추가한다 */
+const el = React.createElement;
+const ENG_WORDS = `umbrella|우산|☔|비 오는 날엔 umbrella를 펴요
+receipt|영수증|🧾|계산하고 receipt를 받아요
+luggage|짐, 수하물|🧳|공항에서 luggage를 끌고 가요
+crowded|붐비는|🚇|출근길 지하철은 crowded해요
+borrow|빌리다|📚|도서관에서 책을 borrow해요
+schedule|일정|📅|달력에 schedule을 적어요
+deadline|마감|⏰|deadline이 코앞이라 시계만 봐요
+meeting|회의|👥|회의실에 모여 meeting을 해요
+password|비밀번호|🔑|password는 열쇠처럼 숨겨요
+charge|충전하다|🔋|배터리가 없어 폰을 charge해요
+delicious|맛있는|😋|한입 먹고 delicious! 하고 외쳐요
+spicy|매운|🌶️|고추를 먹으니 spicy해서 물을 찾아요
+order|주문하다|🍔|카운터에서 햄버거를 order해요
+refrigerator|냉장고|🧊|얼음은 refrigerator에 넣어요
+recipe|요리법|🍳|프라이팬 옆에 recipe를 펴 놓고 요리해요
+exercise|운동하다|🏃|아침마다 달리며 exercise해요
+healthy|건강한|🥗|샐러드를 먹으면 healthy해져요
+tired|피곤한|😴|야근해서 tired하고 졸려요
+headache|두통|🤕|머리에 붕대, headache가 심해요
+medicine|약|💊|아플 땐 medicine을 먹어요
+weather|날씨|🌤️|나가기 전에 weather를 확인해요
+temperature|온도|🌡️|온도계로 temperature를 재요
+forecast|예보|📺|TV에서 내일 forecast를 봐요
+humid|습한|💦|장마철엔 humid해서 땀이 나요
+freezing|몹시 추운|🥶|한겨울엔 freezing해서 덜덜 떨어요
+traffic|교통(량)|🚦|신호등 앞 traffic이 꽉 막혔어요
+transfer|갈아타다|🚉|역에서 다른 열차로 transfer해요
+arrive|도착하다|🛬|비행기가 공항에 arrive해요
+depart|출발하다|🛫|비행기가 활주로에서 depart해요
+delay|지연, 미루다|⌛|모래시계만 바라보는 delay 안내
+expensive|비싼|💎|다이아몬드는 expensive해요
+cheap|값싼|🏷️|가격표를 보니 cheap해요
+discount|할인|🛍️|세일이라 discount 받고 쇼핑해요
+refund|환불|💸|마음에 안 들어 refund 받으니 돈이 돌아와요
+exchange|교환하다|🔄|사이즈가 안 맞아 exchange해요
+neighbor|이웃|🏘️|옆집 neighbor와 인사해요
+furniture|가구|🛋️|새집에 furniture를 들여요
+laundry|빨래|🧺|바구니 가득 laundry를 해요
+trash|쓰레기|🗑️|trash는 통에 버려요
+repair|수리하다|🔧|렌치로 고장 난 걸 repair해요
+remember|기억하다|🧠|머릿속에 꼭 remember해요
+forget|잊다|🤔|뭐였더라… 자꾸 forget해요
+decide|결정하다|⚖️|저울질 끝에 decide해요
+promise|약속하다|🤝|손을 맞잡고 promise해요
+explain|설명하다|🧑‍🏫|선생님이 칠판 앞에서 explain해요
+nervous|긴장한|😰|발표 전이라 nervous해서 식은땀이 나요
+proud|자랑스러운|🏅|메달을 걸고 proud해요
+lonely|외로운|🌙|달만 뜬 밤엔 lonely해요
+excited|신난|🤩|여행 전날이라 excited해요
+embarrassed|창피한|😳|얼굴이 빨개질 만큼 embarrassed해요
+appointment|(병원 등) 예약|🏥|병원에 appointment를 잡아요
+reservation|(식당·숙소) 예약|🍽️|식당에 reservation을 해요
+available|이용 가능한|✅|체크 표시가 뜨면 available이에요
+cancel|취소하다|❌|엑스 표시를 눌러 cancel해요
+confirm|확인하다|👍|엄지 척으로 confirm해요
+salary|월급|💰|월급날 salary가 들어와요
+budget|예산|🧮|주판을 튕기며 budget을 짜요
+save|저축하다, 아끼다|🐷|돼지 저금통에 save해요
+spend|(돈·시간을) 쓰다|💳|카드를 긁어 돈을 spend해요
+afford|~할 형편이 되다|👛|지갑을 열어 보니 afford할 수 있어요
+colleague|동료|🧑‍💼|옆자리 colleague와 같이 일해요
+customer|고객|🛒|카트를 미는 customer가 와요
+manager|관리자|📋|체크리스트를 든 manager
+interview|면접|🎤|마이크 앞에서 interview를 봐요
+experience|경험|🧗|암벽을 오르며 experience를 쌓아요
+improve|향상시키다|📈|그래프가 오르듯 improve해요
+practice|연습하다|🎹|매일 피아노를 practice해요
+mistake|실수|🙈|눈을 가리고 싶은 mistake
+solve|해결하다|🧩|퍼즐을 맞춰 문제를 solve해요
+achieve|성취하다|🏆|트로피를 들고 목표를 achieve해요
+direction|방향|🧭|나침반으로 direction을 찾아요
+straight|곧장|⬆️|화살표처럼 straight로 가요
+corner|모퉁이|↪️|저 corner에서 꺾어요
+crosswalk|횡단보도|🚸|아이들이 crosswalk를 건너요
+entrance|입구|🚪|문이 있는 곳이 entrance예요
+breathe|숨 쉬다|🌬️|바람처럼 깊게 breathe해요
+stretch|스트레칭하다|🤸|몸을 쭉 펴며 stretch해요
+relax|쉬다|🛀|욕조에서 relax해요
+awake|깨어 있는|☕|커피 덕분에 awake해요
+habit|습관|🔁|매일 반복하면 habit이 돼요
+ingredient|재료|🧄|마늘은 빠질 수 없는 ingredient
+boil|끓이다|🍲|냄비에 물을 boil해요
+slice|얇게 썰다|🔪|칼로 얇게 slice해요
+leftover|남은 음식|🥡|포장 용기에 leftover를 담아요
+thirsty|목마른|🥤|thirsty해서 음료를 벌컥 마셔요
+device|기기|📱|손안의 device, 스마트폰
+update|업데이트하다|⬇️|새 버전을 내려받아 update해요
+delete|삭제하다|🚮|휴지통에 넣어 delete해요
+attach|첨부하다|📎|클립으로 파일을 attach해요
+search|검색하다|🔍|돋보기로 search해요
+celebrate|축하하다|🎉|폭죽을 터뜨리며 celebrate해요
+invite|초대하다|💌|편지로 친구를 invite해요
+gift|선물|🎁|리본 달린 gift를 받아요
+anniversary|기념일|💍|반지를 꺼내는 anniversary
+surprise|놀라게 하다|🎊|깜짝 파티로 surprise해요
+comfortable|편안한|🛏️|푹신한 침대는 comfortable해요
+noisy|시끄러운|📢|확성기 소리가 noisy해요
+quiet|조용한|🤫|쉿, 도서관은 quiet해요
+bright|밝은|💡|전구를 켜니 bright해요
+narrow|좁은|↔️|골목이 narrow해서 겨우 지나가요
+passenger|승객|🚌|버스에 passenger가 가득해요
+fare|(교통) 요금|🎫|표를 사며 fare를 내요
+seat|좌석|💺|내 seat에 앉아요
+fuel|연료|⛽|주유소에서 fuel을 넣어요
+parking|주차|🅿️|P 표지판은 parking 자리
+prepare|준비하다|🎒|가방을 싸며 prepare해요
+submit|제출하다|📤|보고서를 submit해요
+review|검토하다|🧐|꼼꼼히 들여다보며 review해요
+approve|승인하다|✔️|체크 표시 쾅, approve해요
+postpone|연기하다|➡️|일정을 뒤로 postpone해요
+climate|기후|🌍|지구의 climate가 변해요
+recycle|재활용하다|♻️|분리해서 recycle해요
+waste|낭비하다|🚰|물을 틀어 놓으면 waste예요
+protect|보호하다|🛡️|방패로 protect해요
+disaster|재난|🌋|화산이 터지는 disaster
+opinion|의견|💬|말풍선에 내 opinion을 담아요
+agree|동의하다|🙆|오케이! agree해요
+disagree|동의하지 않다|🙅|엑스! disagree해요
+suggest|제안하다|🙋|손을 들고 suggest해요
+complain|불평하다|😤|씩씩거리며 complain해요
+symptom|증상|🤒|열이 나는 건 감기 symptom
+injury|부상|🩹|반창고를 붙인 injury
+recover|회복하다|💪|다시 힘이 나게 recover해요
+prescription|처방전|📝|의사가 써 준 prescription
+emergency|응급 상황|🚑|구급차가 달려오는 emergency
+scenery|풍경|🏞️|창밖 scenery가 그림 같아요
+souvenir|기념품|🗽|여행지에서 souvenir를 사요
+accommodation|숙소|🏨|호텔 같은 accommodation을 예약해요
+itinerary|여행 일정|🗺️|지도에 itinerary를 그려요
+currency|통화, 화폐|💱|환전소에서 currency를 바꿔요
+curious|궁금한|❓|물음표가 가득, curious해요
+patient|참을성 있는|🧘|명상하듯 patient하게 기다려요
+generous|너그러운|🤲|두 손 가득 나누는 generous한 마음
+stubborn|고집 센|🐂|황소처럼 stubborn해요
+honest|정직한|🤥|코가 길어지지 않게 honest해요
+opportunity|기회|🗝️|열쇠를 쥔 지금이 opportunity
+challenge|도전|⛰️|높은 산을 오르는 challenge
+effort|노력|🏋️|무거운 걸 들어 올리는 effort
+failure|실패|📉|그래프가 떨어지는 failure
+success|성공|🚀|로켓처럼 날아오르는 success
+compare|비교하다|🆚|둘을 나란히 놓고 compare해요
+choose|고르다|👉|손가락으로 하나를 choose해요
+return|반납하다, 돌아오다|↩️|화살표처럼 return해요
+wrap|포장하다|🎀|리본으로 wrap해요
+deliver|배달하다|🚚|트럭이 택배를 deliver해요
+volunteer|자원봉사하다|🙌|두 손 번쩍 들고 volunteer해요
+donate|기부하다|🎗️|리본을 달고 donate해요
+community|지역 사회|🏡|집들이 모여 이룬 community
+tradition|전통|🏮|등불을 거는 tradition
+festival|축제|🎆|불꽃이 터지는 festival`.split('\n').map(x => {
+  const p = x.split('|');
+  return {
+    en: p[0],
+    ko: p[1],
+    pic: p[2],
+    scene: p[3]
+  };
+});
+const ENG_PATS = `I'm going to ~|~할 거예요 (계획)|I'm going to work out tonight.|오늘 밤에 운동할 거예요.
+I'd like to ~|~하고 싶어요 (공손하게)|I'd like to book a table.|자리를 예약하고 싶어요.
+Can I ~?|~해도 될까요?|Can I sit here?|여기 앉아도 될까요?
+Could you ~?|~해 주시겠어요?|Could you say that again?|다시 말씀해 주시겠어요?
+I have to ~|~해야 해요|I have to leave early.|일찍 가야 해요.
+I used to ~|예전엔 ~하곤 했어요|I used to live in Busan.|예전엔 부산에 살았어요.
+I'm used to ~ing|~하는 데 익숙해요|I'm used to waking up early.|일찍 일어나는 데 익숙해요.
+Do you mind if I ~?|제가 ~해도 괜찮을까요?|Do you mind if I open the window?|창문을 열어도 괜찮을까요?
+I'm looking forward to ~ing|~하기를 기대하고 있어요|I'm looking forward to seeing you.|만나기를 기대하고 있어요.
+How about ~ing?|~하는 게 어때요?|How about eating out?|외식하는 게 어때요?
+I've been ~ing|계속 ~해 오고 있어요|I've been studying English.|영어를 계속 공부하고 있어요.
+Have you ever ~?|~해 본 적 있어요?|Have you ever been to Jeju?|제주에 가 본 적 있어요?
+I've never ~|한 번도 ~한 적 없어요|I've never tried it.|한 번도 해 본 적 없어요.
+I should have ~|~했어야 했는데 (후회)|I should have called you.|전화했어야 했는데.
+You don't have to ~|~하지 않아도 돼요|You don't have to hurry.|서두르지 않아도 돼요.
+I was about to ~|막 ~하려던 참이었어요|I was about to call you.|막 전화하려던 참이었어요.
+It takes ~ to ...|...하는 데 ~이 걸려요|It takes an hour to get there.|거기 가는 데 한 시간 걸려요.
+There is ~ / There are ~|~이 있어요|There is a cafe near here.|이 근처에 카페가 있어요.
+I'm not sure if ~|~인지 잘 모르겠어요|I'm not sure if he's coming.|그가 올지 잘 모르겠어요.
+Let me ~|제가 ~할게요|Let me check.|제가 확인해 볼게요.
+I feel like ~ing|~하고 싶은 기분이에요|I feel like eating pizza.|피자가 먹고 싶어요.
+I can't wait to ~|빨리 ~하고 싶어요|I can't wait to go home.|빨리 집에 가고 싶어요.
+I'm trying to ~|~하려고 노력 중이에요|I'm trying to sleep earlier.|더 일찍 자려고 노력 중이에요.
+I forgot to ~|~하는 걸 깜빡했어요|I forgot to lock the door.|문 잠그는 걸 깜빡했어요.
+Don't forget to ~|~하는 거 잊지 마세요|Don't forget to bring your umbrella.|우산 챙기는 거 잊지 마세요.
+It looks like ~|~인 것 같아요 (보아하니)|It looks like it's going to rain.|비가 올 것 같아요.
+I think (that) ~|~라고 생각해요|I think it's a good idea.|좋은 생각인 것 같아요.
+I wonder if ~|~인지 궁금해요|I wonder if it's open.|문을 열었는지 궁금해요.
+If I were you, I would ~|저라면 ~할 거예요|If I were you, I would wait.|저라면 기다릴 거예요.
+I wish I could ~|~할 수 있으면 좋을 텐데|I wish I could go with you.|같이 갈 수 있으면 좋을 텐데.
+Would you like ~?|~ 드릴까요? / ~하실래요?|Would you like some coffee?|커피 드릴까요?
+What do you think about ~?|~에 대해 어떻게 생각해요?|What do you think about this plan?|이 계획을 어떻게 생각해요?
+Why don't we ~?|우리 ~하는 게 어때요?|Why don't we take a break?|우리 잠깐 쉬는 게 어때요?
+How long does it take to ~?|~하는 데 얼마나 걸려요?|How long does it take to walk there?|거기까지 걸어서 얼마나 걸려요?
+Do you know how to ~?|~하는 법을 알아요?|Do you know how to use this?|이거 쓰는 법을 알아요?
+I'm supposed to ~|~하기로 되어 있어요|I'm supposed to meet him at six.|6시에 그를 만나기로 되어 있어요.
+I'm about to ~|지금 막 ~하려고 해요|I'm about to leave.|지금 막 나가려고 해요.
+I'm good at ~ing|~을 잘해요|I'm good at cooking.|요리를 잘해요.
+I'm interested in ~|~에 관심이 있어요|I'm interested in photography.|사진에 관심이 있어요.
+I'm worried about ~|~이 걱정돼요|I'm worried about the test.|시험이 걱정돼요.
+It's time to ~|~할 시간이에요|It's time to go to bed.|잘 시간이에요.
+It's hard to ~|~하기 어려워요|It's hard to wake up early.|일찍 일어나기 어려워요.
+It's worth ~ing|~할 가치가 있어요|It's worth trying.|해 볼 가치가 있어요.
+too ~ to ...|너무 ~해서 ...할 수 없어요|I'm too tired to cook.|너무 피곤해서 요리를 못 하겠어요.
+~ enough to ...|...할 만큼 충분히 ~해요|It's warm enough to walk.|걸어 다닐 만큼 따뜻해요.
+as ~ as ...|...만큼 ~해요|It's as easy as it looks.|보이는 만큼 쉬워요.
+~er than ...|...보다 더 ~해요|Today is colder than yesterday.|오늘이 어제보다 더 추워요.
+the ~est ...|가장 ~한 ...|This is the best cafe in town.|여기가 동네에서 가장 좋은 카페예요.
+not only A but also B|A뿐만 아니라 B도|She is not only kind but also smart.|그녀는 친절할 뿐 아니라 똑똑해요.
+either A or B|A나 B 둘 중 하나|You can have either tea or coffee.|차나 커피 중에 고르세요.
+I'd rather ~|차라리 ~하겠어요|I'd rather stay home.|차라리 집에 있을래요.
+You'd better ~|~하는 게 좋을 거예요|You'd better take a taxi.|택시를 타는 게 좋을 거예요.
+I might ~|~할지도 몰라요|I might be late.|늦을지도 몰라요.
+I must have ~|~했던 게 틀림없어요|I must have left it at home.|집에 두고 온 게 틀림없어요.
+I'm afraid (that) ~|죄송하지만 ~예요|I'm afraid I can't make it.|죄송하지만 못 갈 것 같아요.
+Thank you for ~ing|~해 줘서 고마워요|Thank you for helping me.|도와줘서 고마워요.
+I'm sorry for ~ing|~해서 미안해요|I'm sorry for being late.|늦어서 미안해요.
+Let me know if ~|~하면 알려 주세요|Let me know if you need help.|도움이 필요하면 알려 주세요.
+Make sure to ~|꼭 ~하세요|Make sure to save the file.|파일을 꼭 저장하세요.
+No matter how ~|아무리 ~해도|No matter how busy I am, I exercise.|아무리 바빠도 운동해요.`.split('\n').map(x => {
+  const p = x.split('|');
+  return {
+    pat: p[0],
+    ko: p[1],
+    ex: p[2],
+    exKo: p[3]
+  };
+});
+const ENG_DAILY = 5; // 하루에 새로 배우는 단어·문형 수
+const engFresh = () => ({
+  day: '',
+  words: [],
+  pats: [],
+  review: {
+    w: [],
+    p: []
+  },
+  rq: {
+    w: [],
+    p: []
+  },
+  nextW: 0,
+  nextP: 0,
+  seen: false,
+  test: null,
+  streak: 0,
+  lastDone: '',
+  learned: 0
+});
+const engFix = e => {
+  const f = engFresh(),
+    nums = (a, max) => Array.isArray(a) ? a.filter(n => Number.isInteger(n) && n >= 0 && n < max) : [];
+  if (!e || typeof e !== 'object') return f;
+  const pair = v => ({
+    w: nums(v && v.w, ENG_WORDS.length),
+    p: nums(v && v.p, ENG_PATS.length)
+  });
+  return {
+    ...f,
+    ...e,
+    words: nums(e.words, ENG_WORDS.length),
+    pats: nums(e.pats, ENG_PATS.length),
+    review: pair(e.review),
+    rq: pair(e.rq),
+    nextW: (parseInt(e.nextW, 10) || 0) % ENG_WORDS.length,
+    nextP: (parseInt(e.nextP, 10) || 0) % ENG_PATS.length,
+    test: e.test && e.test.done ? {
+      done: true,
+      score: e.test.score || 0,
+      total: e.test.total || 0,
+      wrongW: nums(e.test.wrongW, ENG_WORDS.length),
+      wrongP: nums(e.test.wrongP, ENG_PATS.length)
+    } : null
+  };
+};
+/* 날짜가 바뀌면 오늘 공부할 묶음을 만든다.
+   어제 테스트를 봤으면: 틀린 것(최대 5개씩, 넘치면 다음 날로) + 새 5개.  안 봤으면: 어제 묶음을 그대로 다시 */
+function engRoll(raw, today) {
+  const e = engFix(raw);
+  if (e.day === today) return e;
+  if (e.day && e.words.length && !(e.test && e.test.done)) return {
+    ...e,
+    day: today,
+    seen: false,
+    test: null
+  };
+  const uniq = a => a.filter((x, i) => a.indexOf(x) === i);
+  const qw = uniq(e.rq.w.concat(e.test ? e.test.wrongW : [])),
+    qp = uniq(e.rq.p.concat(e.test ? e.test.wrongP : []));
+  const rw = qw.slice(0, ENG_DAILY),
+    rp = qp.slice(0, ENG_DAILY);
+  const take = (start, len, skip) => {
+    const out = [];
+    let i = start;
+    for (let guard = 0; out.length < ENG_DAILY && guard < len; guard++) {
+      if (skip.indexOf(i) < 0) out.push(i);
+      i = (i + 1) % len;
+    }
+    return [out, i];
+  };
+  const [nw, nextW] = take(e.nextW, ENG_WORDS.length, qw),
+    [np, nextP] = take(e.nextP, ENG_PATS.length, qp);
+  return {
+    ...e,
+    day: today,
+    words: rw.concat(nw),
+    pats: rp.concat(np),
+    review: {
+      w: rw,
+      p: rp
+    },
+    rq: {
+      w: qw.slice(ENG_DAILY),
+      p: qp.slice(ENG_DAILY)
+    },
+    nextW,
+    nextP,
+    seen: false,
+    test: null
+  };
+}
+const engItems = e => ({
+  words: e.words.map(i => ({
+    ...ENG_WORDS[i],
+    id: i,
+    review: e.review.w.indexOf(i) >= 0
+  })),
+  pats: e.pats.map(i => ({
+    ...ENG_PATS[i],
+    id: i,
+    review: e.review.p.indexOf(i) >= 0
+  }))
+});
+/* 영어 발음 듣기 (앱: 폰 음성 합성의 영어 목소리, 웹: 브라우저 음성) */
+const speakEn = text => {
+  try {
+    if (NATIVE && NATIVE.speakEn) NATIVE.speakEn(text.replace(/~|\.\.\./g, ' '));else if (window.speechSynthesis) {
+      const u = new SpeechSynthesisUtterance(text.replace(/~|\.\.\./g, ' '));
+      u.lang = 'en-US';
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    }
+  } catch (e) {/* 무시 */}
+};
+const shuffled = a => {
+  const b = a.slice();
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+};
+/* 테스트 문제: 단어는 (그림+뜻 → 영어) 또는 (영어 → 뜻), 문형은 (뜻+예문 해석 → 문형). 4지선다 */
+function engQuiz(e) {
+  const it = engItems(e);
+  const others = (bank, id, key, n) => shuffled(bank.map((x, i) => i).filter(i => i !== id && bank[i][key] !== bank[id][key])).slice(0, n).map(i => bank[i][key]);
+  const qs = it.words.map((w, k) => {
+    const toEn = k % 2 === 0;
+    return {
+      kind: 'w',
+      id: w.id,
+      pic: toEn ? w.pic : '',
+      big: toEn ? w.ko : w.en,
+      ask: toEn ? '영어로 뭐라고 할까요?' : '무슨 뜻일까요?',
+      answer: toEn ? w.en : w.ko,
+      choices: shuffled([toEn ? w.en : w.ko].concat(others(ENG_WORDS, w.id, toEn ? 'en' : 'ko', 3))),
+      note: `${w.pic} ${w.en} = ${w.ko}`
+    };
+  }).concat(it.pats.map(p => ({
+    kind: 'p',
+    id: p.id,
+    pic: '',
+    big: p.ko,
+    sub: p.exKo,
+    ask: '어떤 문형일까요?',
+    answer: p.pat,
+    choices: shuffled([p.pat].concat(others(ENG_PATS, p.id, 'pat', 3))),
+    note: `${p.pat} = ${p.ko} · ${p.ex}`
+  })));
+  return shuffled(qs);
+}
+/* 홈·잠금화면 카드: 오늘의 단어·문형이 몇 초마다 넘어가고, 누르면 공부/테스트 화면이 열린다 */
+function EngCard({
+  eng,
+  now,
+  testHour,
+  onOpen
+}) {
+  const it = engItems(eng),
+    all = it.words.map(w => ({
+      pic: w.pic,
+      a: w.en,
+      b: w.ko
+    })).concat(it.pats.map(p => ({
+      pic: '💬',
+      a: p.pat,
+      b: p.ko
+    })));
+  if (!all.length) return null;
+  const cur = all[Math.floor(now / 6000) % all.length],
+    done = eng.test && eng.test.done,
+    testTime = new Date(now).getHours() >= testHour;
+  const label = done ? `테스트 ${eng.test.score}/${eng.test.total}` : testTime ? '테스트 하기' : eng.seen ? '복습하기' : '공부하기';
+  return el("button", {
+    type: "button",
+    onClick: () => onOpen(!done && testTime ? 'test' : 'word'),
+    className: "soft_card eng_card",
+    "aria-label": `오늘의 영어. ${cur.a}, ${cur.b}. ${label}`
+  }, el("span", {
+    className: "eng_card_pic",
+    key: cur.a
+  }, cur.pic), el("span", {
+    className: "eng_card_text"
+  }, el("span", {
+    className: "eng_card_label tx_sub"
+  }, "오늘의 영어", eng.streak > 1 ? ` · ${eng.streak}일 연속` : ''), el("span", {
+    className: "eng_card_word tx_ink",
+    key: cur.a
+  }, cur.a, el("span", {
+    className: "eng_card_mean tx_sub"
+  }, cur.b))), el("span", {
+    className: 'eng_card_go ' + (!done && testTime ? 'eng_card_go_hot' : '')
+  }, label));
+}
+/* 공부·테스트 화면 (잠금화면에서도 열림) */
+function EngView({
+  eng,
+  startTab,
+  testHour,
+  onClose,
+  onSeen,
+  onFinish
+}) {
+  const it = engItems(eng);
+  const [tab, setTab] = useState(startTab || 'word');
+  const [idx, setIdx] = useState(0);
+  const [show, setShow] = useState(false);
+  const [quiz, setQuiz] = useState(null); // { qs, i, picked, wrongW, wrongP, right, practice, end }
+  useEffect(() => {
+    if (tab !== 'test') onSeen();
+  }, [tab]);
+  const go = t => {
+    setTab(t);
+    setIdx(0);
+    setShow(false);
+  };
+  const startQuiz = practice => setQuiz({
+    qs: engQuiz(eng),
+    i: 0,
+    picked: null,
+    wrongW: [],
+    wrongP: [],
+    right: 0,
+    practice,
+    end: false
+  });
+  const pick = c => {
+    if (!quiz || quiz.picked != null) return;
+    const q = quiz.qs[quiz.i],
+      ok = c === q.answer;
+    setQuiz({
+      ...quiz,
+      picked: c,
+      right: quiz.right + (ok ? 1 : 0),
+      wrongW: !ok && q.kind === 'w' ? quiz.wrongW.concat(q.id) : quiz.wrongW,
+      wrongP: !ok && q.kind === 'p' ? quiz.wrongP.concat(q.id) : quiz.wrongP
+    });
+  };
+  const nextQ = () => {
+    if (quiz.i + 1 < quiz.qs.length) {
+      setQuiz({
+        ...quiz,
+        i: quiz.i + 1,
+        picked: null
+      });
+      return;
+    }
+    if (!quiz.practice) onFinish({
+      done: true,
+      score: quiz.right,
+      total: quiz.qs.length,
+      wrongW: quiz.wrongW,
+      wrongP: quiz.wrongP
+    });
+    setQuiz({
+      ...quiz,
+      end: true
+    });
+  };
+  const list = tab === 'word' ? it.words : it.pats,
+    cur = list[Math.min(idx, list.length - 1)];
+  const nav = el("div", {
+    className: "eng_nav"
+  }, el("button", {
+    type: "button",
+    className: "day_chip eng_nav_btn",
+    disabled: idx === 0,
+    onClick: () => {
+      setIdx(idx - 1);
+      setShow(false);
+    }
+  }, el(ChevronLeft, {
+    size: 18
+  }), "이전"), el("span", {
+    className: "tx_sub num_tab eng_nav_count"
+  }, idx + 1, " / ", list.length), idx + 1 < list.length ? el("button", {
+    type: "button",
+    className: "main_btn eng_nav_btn",
+    onClick: () => {
+      setIdx(idx + 1);
+      setShow(false);
+    }
+  }, "다음", el(ChevronRight, {
+    size: 18
+  })) : el("button", {
+    type: "button",
+    className: "main_btn eng_nav_btn",
+    onClick: () => go(tab === 'word' ? 'pat' : 'test')
+  }, tab === 'word' ? '문형으로' : '테스트로', el(ChevronRight, {
+    size: 18
+  })));
+  const speakBtn = text => el("button", {
+    type: "button",
+    className: "eng_speak",
+    onClick: () => speakEn(text),
+    "aria-label": "발음 듣기"
+  }, el(Volume2, {
+    size: 20
+  }));
+  let body = null;
+  if (tab === 'word' && cur) body = el(React.Fragment, null, el("div", {
+    className: "soft_card eng_study",
+    key: 'w' + cur.id
+  }, cur.review && el("span", {
+    className: "eng_badge"
+  }, "복습"), el("span", {
+    className: "eng_pic",
+    "aria-hidden": "true"
+  }, cur.pic), el("span", {
+    className: "eng_word font_display tx_ink"
+  }, cur.en, speakBtn(cur.en)), show ? el(React.Fragment, null, el("span", {
+    className: "eng_mean tx_accent"
+  }, cur.ko), el("span", {
+    className: "eng_scene tx_ink"
+  }, cur.pic, " ", cur.scene)) : el("button", {
+    type: "button",
+    className: "day_chip eng_reveal",
+    onClick: () => setShow(true)
+  }, "뜻을 떠올려 본 뒤 눌러 확인")), nav);else if (tab === 'pat' && cur) body = el(React.Fragment, null, el("div", {
+    className: "soft_card eng_study",
+    key: 'p' + cur.id
+  }, cur.review && el("span", {
+    className: "eng_badge"
+  }, "복습"), el("span", {
+    className: "eng_pat font_display tx_ink"
+  }, cur.pat), el("span", {
+    className: "eng_mean tx_accent"
+  }, cur.ko), el("span", {
+    className: "eng_ex tx_ink"
+  }, cur.ex, speakBtn(cur.ex)), show ? el("span", {
+    className: "eng_scene tx_sub"
+  }, cur.exKo) : el("button", {
+    type: "button",
+    className: "day_chip eng_reveal",
+    onClick: () => setShow(true)
+  }, "예문 해석 보기")), nav);else if (tab === 'test') {
+    const saved = eng.test && eng.test.done ? eng.test : null;
+    if (quiz && !quiz.end) {
+      const q = quiz.qs[quiz.i];
+      body = el("div", {
+        className: "eng_quiz"
+      }, el("div", {
+        className: "step_bar"
+      }, el("i", {
+        className: "step_bar_fill",
+        style: {
+          width: quiz.i / quiz.qs.length * 100 + '%'
+        }
+      })), el("div", {
+        className: "soft_card eng_study",
+        key: quiz.i
+      }, el("span", {
+        className: "tx_sub eng_q_count num_tab"
+      }, quiz.i + 1, " / ", quiz.qs.length, quiz.practice ? ' · 연습' : ''), q.pic && el("span", {
+        className: "eng_pic",
+        "aria-hidden": "true"
+      }, q.pic), el("span", {
+        className: "eng_q_big font_display tx_ink"
+      }, q.big), q.sub && el("span", {
+        className: "eng_scene tx_sub"
+      }, "예: ", q.sub), el("span", {
+        className: "tx_sub eng_q_ask"
+      }, q.ask)), el("div", {
+        className: "eng_choices"
+      }, q.choices.map(c => el("button", {
+        key: c,
+        type: "button",
+        disabled: quiz.picked != null,
+        onClick: () => pick(c),
+        className: 'eng_choice ' + (quiz.picked == null ? '' : c === q.answer ? 'eng_choice_ok' : c === quiz.picked ? 'eng_choice_bad' : 'eng_choice_dim')
+      }, c))), quiz.picked != null && el(React.Fragment, null, el("p", {
+        className: 'eng_result_line ' + (quiz.picked === q.answer ? 'eng_ok_text' : 'eng_bad_text'),
+        role: "status"
+      }, quiz.picked === q.answer ? '정답!' : '아쉬워요.', " ", q.note), el("button", {
+        type: "button",
+        className: "main_btn eng_wide_btn",
+        onClick: nextQ
+      }, quiz.i + 1 < quiz.qs.length ? '다음 문제' : '결과 보기')));
+    } else {
+      const r = quiz && quiz.end ? {
+          score: quiz.right,
+          total: quiz.qs.length,
+          wrongW: quiz.wrongW,
+          wrongP: quiz.wrongP,
+          practice: quiz.practice
+        } : saved,
+        wrong = r ? r.wrongW.map(i => `${ENG_WORDS[i].pic} ${ENG_WORDS[i].en} = ${ENG_WORDS[i].ko}`).concat(r.wrongP.map(i => `${ENG_PATS[i].pat} = ${ENG_PATS[i].ko}`)) : [];
+      body = r ? el("div", {
+        className: "eng_quiz"
+      }, el("div", {
+        className: "soft_card eng_study"
+      }, el("span", {
+        className: "eng_pic",
+        "aria-hidden": "true"
+      }, r.score === r.total ? '🎉' : r.score >= r.total * 0.7 ? '👏' : '💪'), el("span", {
+        className: "eng_q_big font_display tx_ink num_tab"
+      }, r.score, " / ", r.total), el("span", {
+        className: "eng_scene tx_sub"
+      }, r.practice ? '연습 결과예요. 기록에는 반영되지 않아요.' : wrong.length ? `틀린 ${wrong.length}개는 내일 새 단어와 함께 다시 공부해요.` : '전부 맞혔어요! 내일은 새로운 5개씩으로 넘어가요.')), wrong.length > 0 && el("div", {
+        className: "soft_card eng_wrong"
+      }, el("p", {
+        className: "tx_sub eng_wrong_title"
+      }, "다시 볼 것"), wrong.map(x => el("p", {
+        key: x,
+        className: "tx_ink eng_wrong_row"
+      }, x))), el("button", {
+        type: "button",
+        className: "day_chip eng_wide_btn",
+        onClick: () => startQuiz(true)
+      }, "연습으로 다시 풀기"), el("button", {
+        type: "button",
+        className: "main_btn eng_wide_btn",
+        onClick: onClose
+      }, "닫기")) : el("div", {
+        className: "eng_quiz"
+      }, el("div", {
+        className: "soft_card eng_study"
+      }, el("span", {
+        className: "eng_pic",
+        "aria-hidden": "true"
+      }, "📝"), el("span", {
+        className: "eng_q_big font_display tx_ink"
+      }, "오늘의 테스트"), el("span", {
+        className: "eng_scene tx_sub"
+      }, `단어 ${it.words.length}개 · 문형 ${it.pats.length}개를 4지선다로 확인해요. 틀린 것은 내일 다시 공부합니다.`), el("span", {
+        className: "eng_scene tx_sub"
+      }, `매일 ${testHour}시에 알려 드려요. 지금 봐도 돼요.`)), el("button", {
+        type: "button",
+        className: "main_btn eng_wide_btn",
+        onClick: () => startQuiz(false)
+      }, "테스트 시작"));
+    }
+  }
+  return el("div", {
+    className: "eng_view",
+    role: "dialog",
+    "aria-label": "오늘의 영어"
+  }, el("div", {
+    className: "eng_head"
+  }, el("span", {
+    className: "font_display tx_ink eng_title"
+  }, "오늘의 영어"), el("button", {
+    type: "button",
+    className: "eng_close tx_sub",
+    onClick: onClose,
+    "aria-label": "닫기"
+  }, el(X, {
+    size: 22
+  }))), el("div", {
+    className: "eng_tabs",
+    role: "tablist"
+  }, [['word', `단어 ${it.words.length}`], ['pat', `문형 ${it.pats.length}`], ['test', '테스트']].map(([id, label]) => el("button", {
+    key: id,
+    type: "button",
+    role: "tab",
+    "aria-selected": tab === id,
+    disabled: !!(quiz && !quiz.end) && id !== 'test',
+    onClick: () => go(id),
+    className: 'day_chip eng_tab ' + (tab === id ? 'day_chip_on' : '')
+  }, label))), el("div", {
+    className: "eng_body"
+  }, body));
+}
+/* 아침 브리핑 카드: 날씨 · 오늘 일정 · 뉴스 3건 · 오늘의 영어 */
+function briefParts(data, weather, news, today) {
+  const day = weather ? weather.days.find(x => x.date === today) || weather.days[0] : null;
+  const wx = day ? `${weather.name} ${wmoOf(weather.now ? weather.now.code : day.code).label}` + (weather.now ? `, 지금 ${weather.now.temp}도` : '') + ` (최저 ${day.min}도 · 최고 ${day.max}도` + (day.pop != null ? ` · 비 올 확률 ${day.pop}%` : '') + ')' : '';
+  const tasks = data.tasks.filter(t => t.date === today && !t.done).sort((a, b) => a.time < b.time ? -1 : 1);
+  const heads = news && data.settings.newsReport ? news.items.slice(0, 3).map(x => x.title) : [];
+  const eng = data.settings.eng && data.eng && data.eng.day === today ? engItems(data.eng).words : [];
+  return {
+    wx,
+    rain: !!(day && day.pop != null && day.pop >= 60),
+    tasks,
+    heads,
+    eng
+  };
+}
+function BriefCard({
+  data,
+  weather,
+  news,
+  today,
+  onClose
+}) {
+  const b = briefParts(data, weather, news, today);
+  const row = (pic, title, lines) => el("div", {
+    className: "brief_row"
+  }, el("span", {
+    className: "brief_pic",
+    "aria-hidden": "true"
+  }, pic), el("span", {
+    className: "brief_text"
+  }, el("span", {
+    className: "brief_title tx_sub"
+  }, title), lines.map((x, i) => el("span", {
+    key: i,
+    className: "brief_line tx_ink"
+  }, x))));
+  return el("div", {
+    className: "soft_card brief_card",
+    role: "group",
+    "aria-label": "아침 브리핑"
+  }, el("div", {
+    className: "brief_head"
+  }, el("span", {
+    className: "font_display tx_accent brief_name"
+  }, "아침 브리핑"), el("button", {
+    type: "button",
+    className: "note_del tx_sub",
+    onClick: onClose,
+    "aria-label": "아침 브리핑 닫기"
+  }, el(X, {
+    size: 16
+  }))), b.wx && row('🌤️', '날씨', [b.wx + (b.rain ? ' · 우산을 챙기세요' : '')]), row('📅', '오늘 일정', b.tasks.length ? b.tasks.slice(0, 4).map(t => `${t.time} ${t.title}`).concat(b.tasks.length > 4 ? [`외 ${b.tasks.length - 4}개`] : []) : ['등록된 일정이 없어요']), b.heads.length > 0 && row('📰', '주요 뉴스', b.heads), b.eng.length > 0 && row('🔤', '오늘의 영어', [b.eng.map(w => w.en).join(', ')]));
+}
+/* 설정 화면의 아침 브리핑 · 영어 공부 카드 */
+function studySettings(data, onSetting, Switch) {
+  const st = data.settings,
+    e = data.eng || engFresh();
+  const toggle = (key, Icon, label) => el("button", {
+    onClick: () => onSetting({
+      [key]: !st[key]
+    }),
+    "aria-pressed": !!st[key],
+    className: "flex items-center gap-3 text-[15px] tx_ink py-1"
+  }, el(Icon, {
+    size: 20,
+    className: st[key] ? 'tx_accent' : 'tx_sub'
+  }), el("span", {
+    className: "flex-1 text-left"
+  }, label), el(Switch, {
+    on: !!st[key]
+  }));
+  return el("div", {
+    className: "soft_card p-3 flex flex-col gap-2"
+  }, toggle('morningBrief', Sun, '아침 브리핑'), el("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "오전 5시~11시 사이 그날 화면을 처음 켤 때, 날씨·오늘 일정·뉴스 3건·오늘의 영어를 한 번에 알려 줘요."), toggle('eng', Brain, '매일 영어 공부 (홈·잠금화면)'), el("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "매일 그림 단어 5개와 자주 쓰는 문형 5개를 보여 주고, 저녁에 테스트해요. 틀린 것은 다음 날 새 5개와 함께 다시 나오고, 테스트를 안 본 날의 묶음은 다음 날 그대로 다시 나와요."), st.eng && el(React.Fragment, null, el("div", {
+    className: "flex flex-wrap items-center gap-1.5",
+    role: "radiogroup",
+    "aria-label": "저녁 테스트 시각"
+  }, el("span", {
+    className: "text-[13px] tx_sub mr-1"
+  }, "테스트 시각"), [19, 20, 21, 22].map(hh => el("button", {
+    key: hh,
+    type: "button",
+    role: "radio",
+    "aria-checked": (st.engHour || 20) === hh,
+    onClick: () => onSetting({
+      engHour: hh
+    }),
+    className: 'day_chip px-3 py-1 text-[12.5px] ' + ((st.engHour || 20) === hh ? 'day_chip_on' : '')
+  }, `저녁 ${hh - 12}시`))), toggle('engAlarm', BellRing, '테스트 시각에 화면 켜서 알리기'), el("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, `지금까지 진도: 단어 ${fmtNum(e.learned || 0)}개 통과 · 연속 ${e.streak || 0}일. 단어 ${ENG_WORDS.length}개 · 문형 ${ENG_PATS.length}개를 다 돌면 처음부터 다시 나와요.`)));
+}
 /* 화면 테마: 밝게 · 어둡게 · 검정 · 폰 설정 따라가기. 고른 값을 <html data-theme> 에 적용하고, 설치형 앱에서는 상태바·배경색도 맞춘다 */
 const THEMES = [{
   id: 'light',
@@ -731,6 +1531,19 @@ function syncNativeAlarms(d) {
           title: `${c.name} · 다시 알림 · ${t.title}`,
           body: fillLine(L.now[0], d.callName, t)
         });
+      });
+    }
+    const st = d.settings || {};
+    if (c && st.eng && st.engAlarm) {
+      const at = new Date();
+      at.setHours(st.engHour || 20, 0, 0, 0);
+      const doneToday = d.eng && d.eng.day === dateKey(at) && d.eng.test && d.eng.test.done;
+      if (doneToday || at.getTime() <= now) at.setDate(at.getDate() + 1);
+      list.push({
+        id: 'eng_test',
+        at: at.getTime(),
+        title: `${c.name} · 영어 테스트 시간`,
+        body: speechOf(c) === 'casual' ? `${d.callName}, 오늘 배운 영어 테스트할 시간이야!` : `${d.callName}, 오늘 배운 영어를 테스트할 시간이에요!`
       });
     }
     NATIVE.syncAlarms(JSON.stringify(list));
@@ -911,18 +1724,28 @@ async function wikiSearch(q) {
     source: '위키백과'
   })).filter(x => x.snippet.length > 8);
 }
-/* 구글 뉴스 검색 피드에서 최근 기사 5개 (제목·링크·날짜·언론사) */
-async function newsSearch(q) {
-  const t = await netGet(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=ko&gl=KR&ceid=KR:ko`);
-  if (!t) return [];
+/* 뉴스: 구글 뉴스 피드에서 기사(제목·링크·언론사·발행 시각)를 읽는다 */
+const NEWS_DAY = 24 * 60 * 60 * 1000;
+const newsAgo = at => {
+  if (!at) return '';
+  const m = Math.floor((Date.now() - at) / 60000);
+  if (m < 1) return '방금';
+  if (m < 60) return `${m}분 전`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)}시간 전`;
+  const d = new Date(at);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+};
+function parseNewsFeed(xml) {
+  if (!xml) return [];
   try {
-    const doc = new DOMParser().parseFromString(t, 'text/xml'),
+    const doc = new DOMParser().parseFromString(xml, 'text/xml'),
       txt = (it, tag) => {
         const el = it.querySelector(tag);
         return el ? (el.textContent || '').trim() : '';
       };
-    return Array.prototype.slice.call(doc.querySelectorAll('item'), 0, 5).map(it => {
+    return Array.prototype.slice.call(doc.querySelectorAll('item')).map(it => {
       const dt = new Date(txt(it, 'pubDate')),
+        at = isNaN(dt.getTime()) ? 0 : dt.getTime(),
         src = txt(it, 'source');
       let title = txt(it, 'title');
       if (src && title.slice(-src.length - 3) === ' - ' + src) title = title.slice(0, -src.length - 3);
@@ -930,38 +1753,106 @@ async function newsSearch(q) {
         title,
         url: txt(it, 'link'),
         source: src || '구글 뉴스',
-        snippet: isNaN(dt.getTime()) ? '' : `${dt.getMonth() + 1}월 ${dt.getDate()}일`
+        at,
+        snippet: at ? `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${pad2(dt.getHours())}:${pad2(dt.getMinutes())} 보도` : ''
       };
     }).filter(x => x.title);
   } catch (e) {
     return [];
   }
 }
-/* 주요 뉴스 머리기사 (관심 주제가 있으면 그 주제의 최신 기사) */
+/* 주제 검색: 최근 하루 기사를 최신순으로. 하루치가 거의 없을 때만 일주일 → 전체로 넓힌다 */
+async function newsSearch(q) {
+  const steps = [['when:1d', NEWS_DAY, 2], ['when:7d', 8 * NEWS_DAY, 1], ['', 0, 0]];
+  for (let k = 0; k < steps.length; k++) {
+    const [when, maxAge, need] = steps[k];
+    const t = await netGet(`https://news.google.com/rss/search?q=${encodeURIComponent(when ? q + ' ' + when : q)}&hl=ko&gl=KR&ceid=KR:ko`);
+    if (!t) return [];
+    const items = parseNewsFeed(t).filter(x => !maxAge || x.at && Date.now() - x.at <= maxAge).sort((x, y) => (y.at || 0) - (x.at || 0));
+    if (items.length >= need) return items.slice(0, 6);
+  }
+  return [];
+}
+/* 주요 뉴스 머리기사: 최근 24시간 안에 나온 기사만 (관심 주제가 있으면 그 주제의 최신 기사) */
 async function fetchHeadlines(topic) {
   if (topic) return await newsSearch(topic);
-  const t = await netGet('https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko');
-  if (!t) return [];
-  try {
-    const doc = new DOMParser().parseFromString(t, 'text/xml'),
-      txt = (it, tag) => {
-        const el = it.querySelector(tag);
-        return el ? (el.textContent || '').trim() : '';
-      };
-    return Array.prototype.slice.call(doc.querySelectorAll('item'), 0, 8).map(it => {
-      const src = txt(it, 'source');
-      let title = txt(it, 'title');
-      if (src && title.slice(-src.length - 3) === ' - ' + src) title = title.slice(0, -src.length - 3);
-      return {
-        title,
-        url: txt(it, 'link'),
-        source: src || '구글 뉴스',
-        snippet: ''
-      };
-    }).filter(x => x.title);
-  } catch (e) {
-    return [];
+  const all = parseNewsFeed(await netGet('https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko'));
+  const fresh = all.filter(x => x.at && Date.now() - x.at <= NEWS_DAY);
+  return (fresh.length >= 3 ? fresh : all.slice().sort((x, y) => (y.at || 0) - (x.at || 0))).slice(0, 8);
+}
+/* ---------- 대화로 화면 바꾸기: "잠금화면에 ○○ 적어 줘", "앞으로 ○○ 뉴스 보여 줘" 같은 말은 AI 없이 바로 처리한다 ---------- */
+const SCREEN_WORD = '(?:잠금\\s*화면|대기\\s*화면|홈\\s*화면|화면)';
+function chatIntent(raw) {
+  const text = String(raw || '').trim().replace(/[.!?~]+$/, '');
+  const clean = x => String(x || '').trim().replace(/^["'“”‘’「『]+|["'“”‘’」』]+$/g, '').replace(/\s+/g, ' ').trim();
+  if (/메모/.test(text) && /(다|전부|모두|싹|전체)\s*(지워|삭제|없애)/.test(text)) return {
+    kind: 'noteClear'
+  };
+  let m = /^(.+?)\s*메모\s*(?:는|를|은)?\s*(?:좀\s*)?(?:지워|삭제|없애)/.exec(text);
+  if (m && clean(m[1]).length >= 1) return {
+    kind: 'noteDel',
+    text: clean(m[1].replace(new RegExp(SCREEN_WORD + '\\S*\\s*'), ''))
+  };
+  /* 뉴스 주제 */
+  m = new RegExp('(?:앞으로는?|이제부터|이제|' + SCREEN_WORD + '\\S*)\\s*(?:뉴스(?:는|를|은)?\\s*)?(.+?)\\s*(?:관련|쪽|분야)?\\s*(?:뉴스|소식)\\S*\\s*(?:위주로\\s*)?(?:좀\\s*)?(?:보여|알려|띄워|바꿔|나오게|해\\s*줘|틀어)').exec(text) || /뉴스\s*(?:주제)?(?:를|는|은)?\s*(.+?)\s*(?:관련|쪽|분야|위주)?\s*(?:으로|로)\s*(?:좀\s*)?(?:바꿔|해\s*줘|설정|보여|맞춰)/.exec(text);
+  if (m) {
+    const t = clean(m[1]).replace(/^(오늘|요즘|최근|최신)\s*/, '');
+    if (/^(주요|전체|일반|종합|기본|원래|오늘|최신)?$/.test(t)) return {
+      kind: 'topic',
+      topic: ''
+    };
+    if (t.length <= 20 && t.split(' ').length <= 2) return {
+      kind: 'topic',
+      topic: t
+    };
   }
+  /* 화면 메모 */
+  m = new RegExp(SCREEN_WORD + '에\\s*(\\S.*?)\\s*(?:이?라고)?\\s*(?:좀\\s*)?(?:적어|써\\s*[줘둬놔]|띄워|표시해|메모해|올려|남겨)').exec(text) || new RegExp('^(.+?)\\s*(?:이?라고)?\\s*' + SCREEN_WORD + '에\\s*(?:좀\\s*)?(?:적어|써\\s*[줘둬놔]|띄워|표시|메모|올려|남겨)').exec(text) || /^메모\s*[:：]\s*(.+)$/.exec(text) || /^(.+?)\s*(?:이?라고)?\s*메모\s*(?:좀\s*)?(?:해|남겨|적어)\s*(?:줘|둬|놔|주세요|줄래)/.exec(text);
+  if (m) {
+    let t = clean(m[1]);
+    if (t.length > 2) t = clean(t.replace(/[을를]$/, ''));
+    if (t && !/뉴스|날씨/.test(t)) return {
+      kind: 'note',
+      text: t.slice(0, 40)
+    };
+  }
+  return null;
+}
+/* 홈·잠금화면에 띄워 두는 메모 (대화로 추가, 홈에서 X 로 지움) */
+function NoteCard({
+  notes,
+  onDelete
+}) {
+  if (!notes || !notes.length) return null;
+  return /*#__PURE__*/React.createElement("div", {
+    className: "soft_card px-3.5 py-2.5 flex items-start gap-2.5",
+    role: "group",
+    "aria-label": "화면 메모"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "w-9 h-9 rounded-full flex items-center justify-center shrink-0",
+    style: {
+      background: 'var(--accent_soft)',
+      color: 'var(--accent)'
+    }
+  }, /*#__PURE__*/React.createElement(Pin, {
+    size: 17
+  })), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 min-w-0 flex flex-col gap-1 py-0.5"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "block text-[11.5px] tx_sub leading-tight"
+  }, "메모"), notes.map(n => /*#__PURE__*/React.createElement("span", {
+    key: n.id,
+    className: "flex items-start gap-2"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 min-w-0 text-[14px] tx_ink leading-snug"
+  }, n.text), onDelete && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    onClick: () => onDelete(n.id),
+    "aria-label": `'${n.text}' 메모 지우기`,
+    className: "note_del tx_sub shrink-0"
+  }, /*#__PURE__*/React.createElement(X, {
+    size: 15
+  }))))));
 }
 /* ---------- 똑똑한 AI: 사용자가 넣은 무료 키로 Gemini API 를 부른다 (설치형 앱 전용) ---------- */
 const gemWaiters = {};
@@ -1922,7 +2813,7 @@ function NewsCard({
     className: "flex-1 min-w-0 block"
   }, /*#__PURE__*/React.createElement("span", {
     className: "block text-[11.5px] tx_sub leading-tight"
-  }, news.topic ? `관심 뉴스 · ${news.topic}` : '주요 뉴스'), /*#__PURE__*/React.createElement("span", {
+  }, news.topic ? `관심 뉴스 · ${news.topic}` : '주요 뉴스', cur.at ? ` · ${cur.source} · ${newsAgo(cur.at)}` : ''), /*#__PURE__*/React.createElement("span", {
     key: cur.title,
     className: "news_line block text-[13.5px] tx_ink leading-snug"
   }, cur.title)), /*#__PURE__*/React.createElement(ChevronDown, {
@@ -1942,9 +2833,9 @@ function NewsCard({
     className: "block text-[13.5px] tx_ink leading-snug"
   }, x.title), /*#__PURE__*/React.createElement("span", {
     className: "block text-[11px] tx_accent mt-0.5"
-  }, x.source, x.snippet ? ' · ' + x.snippet : ''))), /*#__PURE__*/React.createElement("p", {
+  }, x.source, x.at ? ' · ' + newsAgo(x.at) : ''))), /*#__PURE__*/React.createElement("p", {
     className: "text-[10.5px] tx_sub mt-1.5"
-  }, "자료: 구글 뉴스 · 누르면 기사가 열려요", ' ', "(잠금 해제 필요)")));
+  }, "자료: 구글 뉴스 · ", pad2(new Date(news.at).getHours()), ":", pad2(new Date(news.at).getMinutes()), " 갱신 · 누르면 기사가 열려요", ' ', "(잠금 해제 필요)")));
 }
 function HomeView({
   data,
@@ -1960,7 +2851,11 @@ function HomeView({
   onOpenSchedule,
   locked,
   onUnlock,
-  steps
+  steps,
+  onDeleteNote,
+  brief,
+  onCloseBrief,
+  onOpenEng
 }) {
   const d = new Date(now),
     today = dateKey(d);
@@ -1988,6 +2883,20 @@ function HomeView({
     onPoke: onPoke,
     onPat: onPat,
     compact: locked
+  }), brief && /*#__PURE__*/React.createElement(BriefCard, {
+    data: data,
+    weather: weather,
+    news: news,
+    today: today,
+    onClose: onCloseBrief
+  }), /*#__PURE__*/React.createElement(NoteCard, {
+    notes: data.notes,
+    onDelete: locked ? null : onDeleteNote
+  }), data.settings.eng && data.eng && data.eng.day === today && /*#__PURE__*/React.createElement(EngCard, {
+    eng: data.eng,
+    now: now,
+    testHour: data.settings.engHour || 20,
+    onOpen: onOpenEng
   }), steps && /*#__PURE__*/React.createElement(StepCard, {
     steps: steps.steps || 0,
     goal: stepGoalOf(data.settings)
@@ -3347,7 +4256,7 @@ function SettingsView({
     className: "main_btn px-4 text-[14px] shrink-0"
   }, "저장")), /*#__PURE__*/React.createElement("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, "목소리는 폰의 음성 합성(TTS) 설정을 따라요. 목소리를 바꾸려면 폰 설정 → 일반 → 글자 읽어주기에서 바꿔 주세요.")), /*#__PURE__*/React.createElement("div", {
+  }, "목소리는 폰의 음성 합성(TTS) 설정을 따라요. 목소리를 바꾸려면 폰 설정 → 일반 → 글자 읽어주기에서 바꿔 주세요.")), studySettings(data, onSetting, Switch), /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-2"
   }, /*#__PURE__*/React.createElement("p", {
     className: "text-[15px] tx_ink flex items-center gap-2"
@@ -3647,6 +4556,7 @@ function App() {
       setNews(null);
       return;
     }
+    newsTry.current = Date.now();
     const items = await fetchHeadlines(st.newsTopic || '');
     if (items.length) {
       newsRef.current = {
@@ -3657,11 +4567,24 @@ function App() {
       setNews(newsRef.current);
     }
   };
-  const newsRef = useRef(null);
+  const newsRef = useRef(null),
+    newsTry = useRef(0);
+  /* 받은 지 오래됐으면 다시 받는다 (연속 요청은 2분 간격으로 제한) */
+  const newsIfOld = maxAge => {
+    const nw = newsRef.current,
+      t = Date.now();
+    if (!dataRef.current.settings.newsReport || t - newsTry.current < 2 * MIN) return;
+    if (!nw || t - nw.at > maxAge) refreshNews();
+  };
   useEffect(() => {
+    newsRef.current = null;
+    setNews(null);
     refreshNews();
-    const id = setInterval(refreshNews, 30 * MIN);
-    return () => clearInterval(id);
+    const onShow = () => {
+      if (!document.hidden) newsIfOld(5 * MIN);
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
   }, [data.settings.newsReport, data.settings.newsTopic]);
   const [lock, setLock] = useState({
     enabled: false,
@@ -3948,6 +4871,31 @@ function App() {
     if (hr >= 12 && hr < 13) cand.push(['lunch', 'happy', 'idle']);
     if (hr >= 23 || hr < 5) cand.push(['night', 'sleepy', 'idle']);
     const idleMoods = hr >= 23 || hr < 6 ? ['sleepy', 'normal', 'thinking'] : ['normal', 'happy', 'playful', 'thinking', 'proud', 'cheer', 'normal'];
+    const eg = d.settings.eng && d.eng && d.eng.day === today && d.eng.words.length ? d.eng : null;
+    if (eg && cc) {
+      const casualE = speechOf(cc) === 'casual',
+        tested = eg.test && eg.test.done;
+      if (!tested && hr >= (d.settings.engHour || 20) && roll < 0.5) {
+        say(casualE ? `${d.callName}, 오늘 영어 테스트 아직 안 봤어. 지금 5분만 하자!` : `${d.callName}, 오늘 영어 테스트가 남았어요. 지금 5분만 해 볼까요?`, 10000, 'idle');
+        react({
+          kind: 'idle',
+          mood: 'cheer',
+          pose: 'idle'
+        }, 5000);
+        return;
+      }
+      if (roll < 0.3) {
+        const w = ENG_WORDS[eg.words[Math.floor(Math.random() * eg.words.length)]];
+        say(casualE ? `${w.pic} ${w.en}, 기억나? 뜻은 '${w.ko}'. ${w.scene.replace(/요$/, '')}.` : `${w.pic} ${w.en}, 기억나세요? 뜻은 '${w.ko}'. ${w.scene}.`, 11000, 'idle');
+        return;
+      }
+    }
+    const nts = d.notes || [];
+    if (nts.length && cc && roll > 0.75) {
+      const nt = nts[Math.floor(Math.random() * nts.length)];
+      say((speechOf(cc) === 'casual' ? '메모해 둔 거 잊지 마. ' : '메모해 두신 것 잊지 마세요. ') + `「${nt.text}」`, 10000, 'idle');
+      return;
+    }
     const c = cand.length && roll < 0.7 ? cand[Math.floor(Math.random() * cand.length)] : ['greet', idleMoods[Math.floor(Math.random() * idleMoods.length)], 'idle'];
     say(line(c[0], c[3], c[4]), 10000, 'idle');
     if (c[1] !== 'normal') react({
@@ -3963,6 +4911,7 @@ function App() {
       const t = Date.now();
       setNow(t);
       if (NATIVE && NATIVE.lockStatus) readLock();
+      if (Math.floor(t / 1000) % 30 === 0) newsIfOld(30 * MIN);
       if (STEP_OK && Math.floor(t / 1000) % 3 === 0) {
         readSteps();
         stepReact(t);
@@ -4450,8 +5399,47 @@ function App() {
         };
       }
     }];
+    /* 대화로 요청한 것을 홈·잠금화면에 반영 */
+    const addNote = t => update(prev => (prev.notes || []).some(n => n.text === t) ? prev : {
+      ...prev,
+      notes: [...(prev.notes || []), {
+        id: 'n' + Date.now() + Math.random().toString(36).slice(2, 6),
+        text: t,
+        at: Date.now()
+      }].slice(-5)
+    });
+    const setTopic = t => update(prev => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        newsReport: true,
+        newsTopic: t
+      }
+    }));
+    const polite = speechOf(c) !== 'casual',
+      intent = chatIntent(text);
     let answer = '';
-    if (NATIVE) {
+    if (intent && intent.kind === 'note') {
+      addNote(intent.text);
+      answer = polite ? `[happy] 홈·잠금화면에 '${intent.text}' 메모해 뒀어요.` : `[happy] 홈이랑 잠금화면에 '${intent.text}' 적어 뒀어.`;
+    } else if (intent && intent.kind === 'noteClear') {
+      update(prev => ({
+        ...prev,
+        notes: []
+      }));
+      answer = polite ? '[normal] 화면 메모를 모두 지웠어요.' : '[normal] 화면 메모 다 지웠어.';
+    } else if (intent && intent.kind === 'noteDel') {
+      const hit = (d.notes || []).find(n => n.text.indexOf(intent.text) >= 0 || intent.text.indexOf(n.text) >= 0);
+      if (hit) update(prev => ({
+        ...prev,
+        notes: (prev.notes || []).filter(n => n.id !== hit.id)
+      }));
+      answer = hit ? polite ? `[normal] '${hit.text}' 메모를 지웠어요.` : `[normal] '${hit.text}' 메모 지웠어.` : polite ? '[confused] 그런 메모는 화면에 없어요.' : '[confused] 그런 메모는 화면에 없어.';
+    } else if (intent && intent.kind === 'topic') {
+      setTopic(intent.topic);
+      answer = intent.topic ? polite ? `[happy] 이제 홈·잠금화면 뉴스는 '${intent.topic}' 최신 소식으로 보여 드릴게요.` : `[happy] 이제 홈이랑 잠금화면 뉴스는 '${intent.topic}' 최신 소식으로 보여 줄게.` : polite ? '[happy] 홈·잠금화면 뉴스를 주요 뉴스로 되돌렸어요.' : '[happy] 홈이랑 잠금화면 뉴스를 주요 뉴스로 되돌렸어.';
+    }
+    if (answer) {/* 위에서 바로 처리함 */} else if (NATIVE) {
       const cloud = d.settings.aiKey && d.settings.aiModel ? {
         key: d.settings.aiKey,
         model: d.settings.aiModel
@@ -4461,7 +5449,7 @@ function App() {
       const sys = [`너는 '${c.name}'라는 이름의 개인 비서다. 성격은 '${p.label}'(${p.desc})이고 사용자를 '${d.callName}'(이)라고 부른다. 기계나 AI처럼 말하지 않고, 이 성격을 가진 실제 사람처럼 말한다.`, `말투: 반드시 ${casual ? '반말' : '존댓말'}만 쓴다. 예시: ${linesOf(c).greet.concat(linesOf(c).praise).map(x => fillLine(x, d.callName, {
         title: '회의',
         time: '15:00'
-      })).join(' / ')}`, '대화 방식: 메신저로 수다 떨듯 자연스럽고 짧게 말한다. 먼저 상대 말에 감정으로 반응하고(맞장구·놀람·걱정·농담), 필요한 내용을 말하고, 가끔은 되묻거나 한마디 덧붙인다. 앞에서 한 말과 같은 표현을 되풀이하지 않는다. 보통 1~3문장, 설명이 필요할 때만 더 길게. 목록 기호·별표·이모지는 쓰지 않는다(소리 내어 읽어 주기 때문).', `표정: 줄 맨 앞에 표정 태그를 꼭 붙인다. 감정이 바뀌면 줄을 바꿔 다른 태그로 시작한다(최대 3줄). 쓸 수 있는 태그: ${MOODS.map(m => `[${m}] ${MOOD_DEF[m].ko}`).join(', ')}. 내용에 맞게 다양하게 고르고 [normal]만 계속 쓰지 않는다.`, "일정: 추가해 달라고 하면 마지막 줄에 '[일정추가] 제목|HH:MM|YYYY-MM-DD'(오늘이면 today, 내일이면 tomorrow 도 됨), 끝냈다고 하면 '[일정완료] 제목', 지워 달라고 하면 '[일정삭제] 제목' 한 줄을 덧붙인다. '30분 뒤' 같은 말은 아래 지금 시각으로 계산한다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.", "기억: 사용자에 대해 오래 알아 둘 만한 사실(이름, 좋아하는 것, 습관, 가족, 일, 건강상 주의점 등)을 새로 알게 되었거나 기억해 달라고 하면 마지막에 '[기억] 한 문장' 한 줄을 덧붙인다. 이미 기억하는 내용은 다시 적지 않는다.", "정보 찾기: 날씨·뉴스·사실 정보는 '[찾아본 자료]'가 있으면 그 자료를 근거로 핵심을 정리해 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료 목록은 화면에 따로 보이니 주소는 말하지 않는다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.", '고민 상담이나 잡담에도 비서로서 성의 있게, 사람답게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`, `기억하고 있는 것: ${(d.memo || []).length ? d.memo.join(' / ') : '아직 없음'}`].join('\n');
+      })).join(' / ')}`, '대화 방식: 메신저로 수다 떨듯 자연스럽고 짧게 말한다. 먼저 상대 말에 감정으로 반응하고(맞장구·놀람·걱정·농담), 필요한 내용을 말하고, 가끔은 되묻거나 한마디 덧붙인다. 앞에서 한 말과 같은 표현을 되풀이하지 않는다. 보통 1~3문장, 설명이 필요할 때만 더 길게. 목록 기호·별표·이모지는 쓰지 않는다(소리 내어 읽어 주기 때문).', `표정: 줄 맨 앞에 표정 태그를 꼭 붙인다. 감정이 바뀌면 줄을 바꿔 다른 태그로 시작한다(최대 3줄). 쓸 수 있는 태그: ${MOODS.map(m => `[${m}] ${MOOD_DEF[m].ko}`).join(', ')}. 내용에 맞게 다양하게 고르고 [normal]만 계속 쓰지 않는다.`, "일정: 추가해 달라고 하면 마지막 줄에 '[일정추가] 제목|HH:MM|YYYY-MM-DD'(오늘이면 today, 내일이면 tomorrow 도 됨), 끝냈다고 하면 '[일정완료] 제목', 지워 달라고 하면 '[일정삭제] 제목' 한 줄을 덧붙인다. '30분 뒤' 같은 말은 아래 지금 시각으로 계산한다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.", "화면: 홈·잠금화면에 적어 두거나 띄워 달라는 메모는 마지막 줄에 '[화면메모] 내용', 앞으로 보여 줄 뉴스 주제를 바꿔 달라고 하면 '[뉴스주제] 주제'(주요 뉴스로 되돌리려면 '[뉴스주제] 주요'), 부르는 호칭을 바꿔 달라고 하면 '[호칭] 새 호칭' 한 줄을 덧붙인다. 한 번 물어본 뉴스에는 [뉴스주제]를 쓰지 않는다.", "기억: 사용자에 대해 오래 알아 둘 만한 사실(이름, 좋아하는 것, 습관, 가족, 일, 건강상 주의점 등)을 새로 알게 되었거나 기억해 달라고 하면 마지막에 '[기억] 한 문장' 한 줄을 덧붙인다. 이미 기억하는 내용은 다시 적지 않는다.", "정보 찾기: 날씨·뉴스·사실 정보는 '[찾아본 자료]'가 있으면 그 자료를 근거로 핵심을 정리해 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료 목록은 화면에 따로 보이니 주소는 말하지 않는다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.", '고민 상담이나 잡담에도 비서로서 성의 있게, 사람답게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`, `기억하고 있는 것: ${(d.memo || []).length ? d.memo.join(' / ') : '아직 없음'}`].join('\n');
       const talk = hist.slice(-7, -1).map(m => (m.role === 'user' ? '사용자: ' : '비서: ') + m.content).join('\n');
       const askNano = prompt => new Promise(resolve => {
         let st = 'none';
@@ -4624,6 +5612,17 @@ function App() {
           if (del) {
             const t = findTask(del[1]);
             if (t) deleteTask(t.id);else notes.push('(지울 일정을 찾지 못했어요)');
+            return false;
+          }
+          const scr = /^\s*\[(화면메모|뉴스주제|호칭)\]\s*(.+?)\s*$/.exec(ln);
+          if (scr) {
+            const v = scr[2].replace(/^["'「]+|["'」]+$/g, '').trim();
+            if (scr[1] === '화면메모' && v) addNote(v.slice(0, 40));
+            if (scr[1] === '뉴스주제' && v) setTopic(/^(주요|전체|기본|없음)$/.test(v) ? '' : v.slice(0, 20));
+            if (scr[1] === '호칭' && v) update(prev => ({
+              ...prev,
+              callName: v.slice(0, 12)
+            }));
             return false;
           }
           const mem = /^\s*\[기억\]\s*(.+?)\s*$/.exec(ln);
@@ -4882,6 +5881,52 @@ function App() {
   const pendingCount = data.tasks.filter(t => !t.done).length;
   const clock = new Date(now);
   const locked = !!(NATIVE && lock.locked); // 폰이 잠긴 채로 잠금화면 위에 떠 있는 상태
+  /* 매일 영어: 날짜가 바뀌면 오늘 공부할 묶음을 만든다 */
+  const todayKey = dateKey(clock);
+  const [engOpen, setEngOpen] = useState(null); // 공부 화면: null | 'word' | 'pat' | 'test'
+  useEffect(() => {
+    if (!data.settings.eng || !char) return;
+    if (!data.eng || data.eng.day !== todayKey) update(p => ({
+      ...p,
+      eng: engRoll(p.eng, todayKey)
+    }));
+  }, [todayKey, data.settings.eng, !!char]);
+  /* 아침 브리핑: 오전에 그날 화면을 처음 켰을 때 한 번 */
+  const [brief, setBrief] = useState(() => {
+    try {
+      return localStorage.getItem('my_biseo_brief') || '';
+    } catch (e) {
+      return '';
+    }
+  });
+  const briefWait = useRef(0);
+  const briefOn = !!(data.settings.morningBrief && brief === todayKey && clock.getHours() < 12);
+  useEffect(() => {
+    const d = dataRef.current,
+      hr = clock.getHours();
+    if (!d.settings.morningBrief || !char || hr < 5 || hr >= 11 || brief.slice(0, 10) === todayKey || document.hidden || alarmRef.current) return;
+    if (!briefWait.current) briefWait.current = now;
+    const ready = !!weather && (!!newsRef.current || !d.settings.newsReport) && (!d.settings.eng || d.eng && d.eng.day === todayKey);
+    if (!ready && now - briefWait.current < 8000) return; // 날씨·뉴스를 잠깐 기다린다
+    briefWait.current = 0;
+    try {
+      localStorage.setItem('my_biseo_brief', todayKey);
+    } catch (e) {/* 무시 */}
+    setBrief(todayKey);
+    const b = briefParts(d, weather, newsRef.current, todayKey),
+      casual = speechOf(char) === 'casual',
+      u = d.callName;
+    const first = b.tasks[0];
+    const short = (casual ? `좋은 아침, ${u}! 아침 브리핑 준비했어. ` : `좋은 아침이에요, ${u}. 아침 브리핑을 준비했어요. `) + (b.rain ? casual ? '오늘 비 소식 있으니까 우산 챙겨. ' : '오늘은 비 소식이 있으니 우산을 챙기세요. ' : '') + (first ? casual ? `첫 일정은 ${first.time} ${first.title}.` : `첫 일정은 ${first.time} ${first.title}예요.` : '');
+    const full = short + ' ' + [b.wx && (casual ? `날씨는 ${b.wx}.` : `날씨는 ${b.wx}예요.`), b.tasks.length ? casual ? `오늘 일정은 모두 ${b.tasks.length}개야.` : `오늘 일정은 모두 ${b.tasks.length}개예요.` : casual ? '오늘 등록된 일정은 없어.' : '오늘 등록된 일정은 없어요.', b.heads.length && (casual ? '주요 뉴스야. ' : '주요 뉴스예요. ') + b.heads.join('. ') + '.', b.eng.length && (casual ? '오늘의 영어 단어는 ' : '오늘의 영어 단어는 ') + b.eng.map(w => `${w.en}, ${w.ko}`).join('. ') + '.'].filter(Boolean).join(' ');
+    say(short, 16000, 'idle');
+    react({
+      kind: 'idle',
+      mood: 'happy',
+      pose: 'wave'
+    }, 6000);
+    if (d.settings.sound && d.settings.voiceOut) setTimeout(() => speakOut(full, char.personality), 700);
+  }, [Math.floor(now / 2000)]);
   const showChrome = char && (!editing || locked);
   const shownView = locked ? 'home' : view;
   return /*#__PURE__*/React.createElement("div", {
@@ -4889,7 +5934,46 @@ function App() {
     onPointerDown: unlock
   }, /*#__PURE__*/React.createElement("div", {
     className: "w-full max-w-[430px] h-full flex flex-col relative"
-  }, toast && char && /*#__PURE__*/React.createElement("button", {
+  }, engOpen && char && data.eng && data.eng.words.length > 0 && /*#__PURE__*/React.createElement(EngView, {
+    eng: data.eng,
+    startTab: engOpen,
+    testHour: data.settings.engHour || 20,
+    onClose: () => setEngOpen(null),
+    onSeen: () => {
+      if (!dataRef.current.eng || !dataRef.current.eng.seen) update(p => p.eng ? {
+        ...p,
+        eng: {
+          ...p.eng,
+          seen: true
+        }
+      } : p);
+    },
+    onFinish: res => {
+      update(p => {
+        if (!p.eng) return p;
+        const e = p.eng,
+          yesterday = addDays(e.day, -1);
+        return {
+          ...p,
+          eng: {
+            ...e,
+            test: res,
+            streak: e.lastDone === e.day ? e.streak : e.lastDone === yesterday ? (e.streak || 0) + 1 : 1,
+            lastDone: e.day,
+            learned: (e.learned || 0) + e.words.filter(i => res.wrongW.indexOf(i) < 0 && e.review.w.indexOf(i) < 0).length
+          }
+        };
+      });
+      const cz = speechOf(char) === 'casual',
+        miss = res.wrongW.length + res.wrongP.length;
+      say(miss === 0 ? cz ? `${data.callName}, 전부 맞혔어! 최고야.` : `${data.callName}, 전부 맞히셨어요! 정말 대단해요.` : cz ? `${data.callName}, ${res.score}개 맞혔어. 틀린 ${miss}개는 내일 다시 하자.` : `${data.callName}, ${res.score}개 맞히셨어요. 틀린 ${miss}개는 내일 다시 같이 봐요.`, 12000, 'idle');
+      react({
+        kind: 'idle',
+        mood: miss === 0 ? 'excited' : 'proud',
+        pose: 'idle'
+      }, 6000);
+    }
+  }), toast && char && /*#__PURE__*/React.createElement("button", {
     key: toast.id,
     onClick: () => {
       setToast(null);
@@ -4958,7 +6042,19 @@ function App() {
         NATIVE.unlock();
       } catch (e) {/* 무시 */}
     },
-    steps: stepShown ? steps : null
+    steps: stepShown ? steps : null,
+    brief: briefOn,
+    onCloseBrief: () => {
+      try {
+        localStorage.setItem('my_biseo_brief', todayKey + ':x');
+      } catch (e) {/* 무시 */}
+      setBrief(todayKey + ':x');
+    },
+    onOpenEng: tab => setEngOpen(tab),
+    onDeleteNote: id => update(p => ({
+      ...p,
+      notes: (p.notes || []).filter(n => n.id !== id)
+    }))
   }) : shownView === 'chat' ? /*#__PURE__*/React.createElement(ChatView, {
     data: data,
     char: char,

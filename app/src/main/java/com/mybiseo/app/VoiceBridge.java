@@ -28,6 +28,7 @@ final class VoiceBridge {
     private boolean ttsReady;
     private String pendingText;
     private float pendingPitch = 1f, pendingRate = 1f;
+    private Locale pendingLang = Locale.KOREAN;
 
     VoiceBridge(Activity activity, Listener listener) {
         this.activity = activity;
@@ -88,11 +89,17 @@ final class VoiceBridge {
 
     /** 글을 소리 내어 읽는다. pitch·rate 는 1.0 이 보통 */
     void speak(final String text, final float pitch, final float rate) {
+        speak(text, pitch, rate, Locale.KOREAN);
+    }
+
+    /** 언어를 정해서 읽는다 (영어 단어·예문 발음 듣기에 사용) */
+    void speak(final String text, final float pitch, final float rate, final Locale lang) {
         activity.runOnUiThread(() -> {
             if (text == null || text.trim().isEmpty()) { listener.onSpeak("done"); return; }
             pendingText = text;
             pendingPitch = pitch;
             pendingRate = rate;
+            pendingLang = lang;
             if (tts == null) {
                 try {
                     tts = new TextToSpeech(activity.getApplicationContext(), status -> activity.runOnUiThread(() -> {
@@ -118,6 +125,7 @@ final class VoiceBridge {
     private void speakPending() {
         if (pendingText == null || tts == null) return;
         try {
+            try { tts.setLanguage(pendingLang); } catch (Exception ignored) { }
             tts.setPitch(Math.max(0.5f, Math.min(2f, pendingPitch)));
             tts.setSpeechRate(Math.max(0.5f, Math.min(2f, pendingRate)));
             tts.speak(pendingText, TextToSpeech.QUEUE_FLUSH, null, "biseo" + System.currentTimeMillis());

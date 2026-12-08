@@ -423,6 +423,12 @@ public class MainActivity extends Activity {
             if (activity.voice != null) activity.voice.speak(text, (float) pitch, (float) rate);
         }
 
+        /** 영어 발음으로 읽는다 (오늘의 영어) */
+        @JavascriptInterface
+        public void speakEn(String text) {
+            if (activity.voice != null) activity.voice.speak(text, 1.0f, 0.9f, java.util.Locale.US);
+        }
+
         @JavascriptInterface
         public void speakStop() {
             if (activity.voice != null) activity.voice.stopSpeaking();
