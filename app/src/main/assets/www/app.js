@@ -1971,30 +1971,41 @@ function parseNewsFeed(xml) {
     return [];
   }
 }
-/* 주제 검색: 최근 12시간 기사를 최신순으로. 거의 없을 때만 하루 → 일주일 → 전체로 넓힌다 */
-const NEWS_FRESH = 12 * 60 * 60 * 1000;
+/* 뉴스 고르기: 최근 12시간 기사를 먼저 쓰고, 5건이 안 되면 그다음으로 최신인 기사로 채운다 */
+const NEWS_FRESH = 12 * 60 * 60 * 1000,
+  NEWS_MIN = 5;
+function newsPick(fresh, more, max) {
+  const out = fresh.slice(0, max),
+    has = {};
+  out.forEach(x => {
+    has[x.title] = true;
+  });
+  more.slice().sort((x, y) => (y.at || 0) - (x.at || 0)).forEach(x => {
+    if (out.length < NEWS_MIN && !has[x.title]) {
+      has[x.title] = true;
+      out.push(x);
+    }
+  });
+  return out;
+}
+/* 주제 검색: 최근 12시간 → 하루 → 일주일 → 전체 순으로 넓혀 5건을 채운다 */
 async function newsSearch(q) {
   const get = async when => {
     const t = await netGet(`https://news.google.com/rss/search?q=${encodeURIComponent(when ? q + ' ' + when : q)}&hl=ko&gl=KR&ceid=KR:ko`);
     return t ? parseNewsFeed(t).sort((x, y) => (y.at || 0) - (x.at || 0)) : null;
   };
-  const within = (list, ms) => list.filter(x => x.at && Date.now() - x.at <= ms);
   const day = await get('when:1d');
   if (!day) return [];
-  const h12 = within(day, NEWS_FRESH);
-  if (h12.length >= 2) return h12.slice(0, 6);
-  const h24 = within(day, NEWS_DAY);
-  if (h24.length >= 1) return h24.slice(0, 6);
-  const week = await get('when:7d');
-  if (week && week.length) return week.slice(0, 6);
-  return ((await get('')) || []).slice(0, 6);
+  let out = newsPick(day.filter(x => x.at && Date.now() - x.at <= NEWS_FRESH), day, 6);
+  if (out.length < NEWS_MIN) out = newsPick(out, (await get('when:7d')) || [], 6);
+  if (out.length < NEWS_MIN) out = newsPick(out, (await get('')) || [], 6);
+  return out;
 }
-/* 주요 뉴스 머리기사: 최근 12시간 안에 나온 기사만 (관심 주제가 있으면 그 주제의 최신 기사) */
+/* 주요 뉴스 머리기사: 최근 12시간 안에 나온 기사 위주 (관심 주제가 있으면 그 주제의 최신 기사) */
 async function fetchHeadlines(topic) {
   if (topic) return await newsSearch(topic);
   const all = parseNewsFeed(await netGet('https://news.google.com/rss?hl=ko&gl=KR&ceid=KR:ko'));
-  const fresh = all.filter(x => x.at && Date.now() - x.at <= NEWS_FRESH);
-  return (fresh.length >= 3 ? fresh : all.slice().sort((x, y) => (y.at || 0) - (x.at || 0))).slice(0, 8);
+  return newsPick(all.filter(x => x.at && Date.now() - x.at <= NEWS_FRESH), all, 8);
 }
 /* ---------- 대화로 화면 바꾸기: "잠금화면에 ○○ 적어 줘", "앞으로 ○○ 뉴스 보여 줘" 같은 말은 AI 없이 바로 처리한다 ---------- */
 const SCREEN_WORD = '(?:잠금\\s*화면|대기\\s*화면|홈\\s*화면|화면)';
@@ -2070,6 +2081,26 @@ function NoteCard({
     size: 15
   }))))));
 }
+/* 똑똑한 AI 호출이 최근에 실패했는지 기억해 두었다가 설정 화면에 알려 준다 (성공하면 지움) */
+const AI_FAIL_KEY = 'my_biseo_ai_fail';
+const aiFailMark = text => {
+  try {
+    if (text) localStorage.setItem(AI_FAIL_KEY, JSON.stringify({
+      at: Date.now(),
+      text: String(text).slice(0, 80)
+    }));else localStorage.removeItem(AI_FAIL_KEY);
+  } catch (e) {/* 무시 */}
+};
+const aiFailNote = () => {
+  try {
+    const f = JSON.parse(localStorage.getItem(AI_FAIL_KEY) || 'null');
+    if (!f || Date.now() - f.at > 24 * 60 * 60 * 1000) return '';
+    const d = new Date(f.at);
+    return `참고: ${d.getMonth() + 1}월 ${d.getDate()}일 ${pad2(d.getHours())}:${pad2(d.getMinutes())}에 똑똑한 AI가 답하지 못해 폰 기본 AI가 대신 답했어요 (${f.text}). 연결은 그대로 유지되고, 다음 대화에서 다시 시도해요.`;
+  } catch (e) {
+    return '';
+  }
+};
 /* ---------- 똑똑한 AI: 사용자가 넣은 무료 키로 Gemini API 를 부른다 (설치형 앱 전용) ---------- */
 const gemWaiters = {};
 if (typeof window !== 'undefined') window.__biseoGem = (id, status, body) => {
@@ -4411,7 +4442,17 @@ function SettingsView({
   }), /*#__PURE__*/React.createElement("button", {
     type: "submit",
     className: "main_btn px-4 text-[14px] shrink-0"
-  }, keyText.trim() ? '연결' : '지우기')), models.length > 1 && /*#__PURE__*/React.createElement("label", {
+  }, keyText.trim() ? keyText.trim() === data.settings.aiKey && data.settings.aiModel ? '다시 확인' : '연결' : '지우기')), data.settings.aiKey && data.settings.aiModel && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] leading-snug",
+    style: {
+      color: '#3fae74'
+    }
+  }, "한 번 연결하면 키가 폰에 저장돼서, 앱을 껐다 켜도 계속 연결돼 있어요. 다시 누를 필요가 없어요."), data.settings.aiKey && data.settings.aiModel && aiFailNote() && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] leading-snug",
+    style: {
+      color: '#e0465a'
+    }
+  }, aiFailNote()), models.length > 1 && /*#__PURE__*/React.createElement("label", {
     className: "text-[12.5px] tx_sub flex items-center gap-2"
   }, "모델", /*#__PURE__*/React.createElement("select", {
     className: "field_input flex-1 min-w-0 px-3 py-2 text-[13.5px]",
@@ -5784,6 +5825,7 @@ function App() {
             role: 'user',
             content: last
           }]));
+          aiFailMark(r.ok ? '' : r.text);
           if (r.ok) return r;
           const nano = await askNano((talk ? '[이전 대화]\n' + talk + '\n\n' : '') + (facts ? '[찾아본 자료]\n' + facts.slice(0, 1300) + '\n\n' : '') + '사용자: ' + text);
           return nano.ok ? nano : r;
