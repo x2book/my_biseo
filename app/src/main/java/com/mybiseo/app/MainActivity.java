@@ -410,6 +410,14 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void voiceStart() {
+            if (activity.voice != null) activity.voice.setListenLang("ko-KR");
+            activity.startVoice();
+        }
+
+        /** 언어를 정해 듣기 시작한다 (영어 회화 모드: en-US) */
+        @JavascriptInterface
+        public void voiceStartLang(String lang) {
+            if (activity.voice != null) activity.voice.setListenLang(lang);
             activity.startVoice();
         }
 

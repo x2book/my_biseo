@@ -565,7 +565,8 @@ const freshData = () => ({
     eng: true,
     engHour: 20,
     engAlarm: true,
-    engPop: true
+    engPop: true,
+    engChat: true
   }
 });
 function loadData() {
@@ -865,6 +866,90 @@ const engItems = e => ({
     review: e.review.p.indexOf(i) >= 0
   }))
 });
+/* ---------- 영어 회화 모드: 평소엔 영어로 주고받고, 틀린 표현은 한국어로 교정해 준다 ---------- */
+const ENG_TOPICS = [['How was your day today?', 'My day was'], ['What did you have for lunch?', 'I had'], ['What are you going to do this weekend?', "I'm going to"], ['What is your favorite food?', 'My favorite food is'], ['How do you get to work?', 'I usually take'], ['What time did you wake up today?', 'I woke up at'], ['What do you do when you are tired?', "When I'm tired, I"], ['Tell me about your hometown.', 'My hometown is'], ['What did you do last night?', 'Last night, I'], ['What is the weather like today?', "Today it's"], ['What makes you happy?', 'I feel happy when'], ['Where do you want to travel?', "I'd like to go to"], ['What is your morning routine?', 'In the morning, I'], ['What movie did you watch recently?', 'I recently watched'], ['What are you good at?', "I'm good at"], ['What do you usually do after work?', 'After work, I usually'], ['What was the best part of your week?', 'The best part was'], ['What do you want to eat for dinner?', 'I feel like eating'], ['Do you like cooking? Why?', 'I like cooking because'], ['What is your plan for tomorrow?', 'Tomorrow, I have to'], ['What is something you bought recently?', 'I recently bought'], ['How do you relax at home?', 'I relax by'], ['Who do you talk to the most?', 'I talk to'], ['What is your favorite season?', 'My favorite season is'], ['What is hard about your job?', 'The hard part is'], ['What did you learn today?', 'Today I learned'], ['What is your hobby these days?', "These days I'm into"], ['What would you do with a day off?', 'If I had a day off, I would'], ['What is your favorite place nearby?', 'I like going to'], ['What are you looking forward to?', "I'm looking forward to"], ['What did you eat for breakfast?', 'For breakfast, I had']];
+const engTopicOf = t => ENG_TOPICS[new Date(t).getDate() % ENG_TOPICS.length];
+function engChatRules(e) {
+  const it = e && e.words && e.words.length ? engItems(e) : null;
+  return ['=== 영어 회화 모드 (위의 말투·언어 규칙보다 우선한다) ===', '- 너는 사용자의 영어 회화 상대이자 친절한 선생님이다. 답은 반드시 영어로만 쓴다. 쉬운 단어로 1~3문장. 성격은 그대로 두고 영어로 표현한다. 표정 태그는 지금처럼 줄 맨 앞에 붙인다.', '- 대화를 이끈다: 답의 마지막 문장은 사용자가 영어로 쉽게 대답할 수 있는 짧은 질문으로 끝낸다.', "- 사용자의 마지막 메시지가 영어인데 틀리거나 어색한 곳이 있으면 답 뒤에 '[교정] 사용자가 쓴 표현 → 고친 표현 | 한국어로 짧은 이유' 줄을 붙인다(최대 2줄). 틀린 데가 없으면 이 줄을 쓰지 않는다. 대소문자·마침표 같은 사소한 것은 교정하지 않는다.", "- 사용자가 한국어로 말했으면 그래도 영어로 답하고, '[영작] 사용자의 말을 영어로 하면 이런 문장 | 한국어 뜻' 한 줄을 붙인다.", "- '[해석] 네가 방금 쓴 영어 답의 한국어 번역' 한 줄을 붙인다.", "- '[힌트] 사용자가 다음에 말할 수 있는 영어 문장 | 한국어 뜻' 줄을 2개 붙인다." + (it ? ` 가능하면 오늘 배우는 단어(${it.words.map(w => w.en).join(', ')})나 문형(${it.pats.map(p => p.pat).join(' / ')})을 쓴다.` : ''), '- [일정추가]·[기억]·[화면메모]·[검색]·[뉴스]·[날씨] 같은 줄은 지금까지처럼 한국어 태그 그대로 쓴다.', "- 사용자가 '한국어로 말해 줘'라고 하면 그 답만 한국어로 한다."].join('\n');
+}
+/* 교정 · 영작 · 해석 · 힌트 카드 (비서의 영어 답 아래) */
+function TutorCard({
+  tutor,
+  onUse
+}) {
+  const [showKo, setShowKo] = useState(false);
+  const split = x => {
+    const k = x.lastIndexOf('|');
+    return k < 0 ? [x.trim(), ''] : [x.slice(0, k).trim(), x.slice(k + 1).trim()];
+  };
+  const hasFix = tutor.fix && tutor.fix.length > 0,
+    hasSay = tutor.say && tutor.say.length > 0,
+    hasHint = tutor.hints && tutor.hints.length > 0;
+  if (!hasFix && !hasSay && !hasHint && !tutor.ko) return null;
+  return el("div", {
+    className: "tutor_card self-start",
+    role: "group",
+    "aria-label": "영어 도움말"
+  }, hasFix && el("div", {
+    className: "tutor_block"
+  }, el("span", {
+    className: "tutor_label tutor_label_fix"
+  }, "교정"), tutor.fix.map((x, i) => {
+    const [body, why] = split(x),
+      ar = body.split(/\s*(?:→|->|=>)\s*/);
+    return el("p", {
+      key: i,
+      className: "tutor_line tx_ink"
+    }, ar.length > 1 ? el(React.Fragment, null, el("span", {
+      className: "tutor_wrong"
+    }, ar[0]), " → ", el("b", {
+      className: "tutor_right"
+    }, ar.slice(1).join(' → '))) : body, why && el("span", {
+      className: "tutor_why tx_sub"
+    }, why));
+  })), hasSay && el("div", {
+    className: "tutor_block"
+  }, el("span", {
+    className: "tutor_label"
+  }, "영어로는 이렇게"), tutor.say.map((x, i) => {
+    const [en, ko] = split(x);
+    return el("button", {
+      key: i,
+      type: "button",
+      className: "tutor_hint",
+      onClick: () => onUse(en)
+    }, el("b", {
+      className: "tx_ink"
+    }, en), ko && el("span", {
+      className: "tutor_why tx_sub"
+    }, ko));
+  })), tutor.ko && el("div", {
+    className: "tutor_block"
+  }, showKo ? el("p", {
+    className: "tutor_line tx_sub"
+  }, tutor.ko) : el("button", {
+    type: "button",
+    className: "tutor_more tx_sub",
+    onClick: () => setShowKo(true)
+  }, "해석 보기")), hasHint && el("div", {
+    className: "tutor_block"
+  }, el("span", {
+    className: "tutor_label"
+  }, "이렇게 대답해 보세요 (누르면 입력창에 들어가요)"), tutor.hints.map((x, i) => {
+    const [en, ko] = split(x);
+    return el("button", {
+      key: i,
+      type: "button",
+      className: "tutor_hint",
+      onClick: () => onUse(en)
+    }, el("b", {
+      className: "tx_ink"
+    }, en), ko && el("span", {
+      className: "tutor_why tx_sub"
+    }, ko));
+  })));
+}
 /* 오늘의 응용 문장: 오늘 배우는 문형에 오늘 배우는 단어를 넣은 예문을 AI 에게 만들게 한다.
    AI 가 없거나 답이 엉뚱하면 쓰지 않고, 대신 "이 단어를 넣어 직접 말해 보기" 안내를 보여 준다 */
 const engMixKey = e => e.words.join(',') + '/' + e.pats.join(',');
@@ -1495,8 +1580,49 @@ function BriefCard({
     size: 16
   }))), b.wx && row('🌤️', '날씨', [b.wx + (b.rain ? ' · 우산을 챙기세요' : '')]), row('📅', '오늘 일정', b.tasks.length ? b.tasks.slice(0, 4).map(t => `${t.time} ${t.title}`).concat(b.tasks.length > 4 ? [`외 ${b.tasks.length - 4}개`] : []) : ['등록된 일정이 없어요']), b.heads.length > 0 && row('📰', '주요 뉴스', b.heads), b.eng.length > 0 && row('🔤', '오늘의 영어', [b.eng.map(w => w.en).join(', ')]));
 }
+/* 영어 진도 초기화 버튼: 한 번 더 눌러야 지워진다 */
+function EngResetButton({
+  onReset
+}) {
+  const [step, setStep] = useState(0); // 0 평소 · 1 확인 중 · 2 완료
+  if (step === 2) return el("p", {
+    className: "text-[12.5px] leading-snug",
+    role: "status",
+    style: {
+      color: '#3fae74'
+    }
+  }, "초기화했어요. 첫 단어부터 다시 시작해요.");
+  if (step === 1) return el("div", {
+    className: "flex flex-col gap-2"
+  }, el("p", {
+    className: "text-[12.5px] leading-snug",
+    style: {
+      color: '#e0465a'
+    }
+  }, "배운 단어·문형 기록, 틀린 횟수, 연속 일수, 오늘 테스트 결과가 모두 지워지고 되돌릴 수 없어요. 정말 처음부터 다시 할까요?"), el("div", {
+    className: "flex gap-2"
+  }, el("button", {
+    type: "button",
+    className: "day_chip flex-1 py-2.5 text-[14px]",
+    onClick: () => setStep(0)
+  }, "취소"), el("button", {
+    type: "button",
+    className: "main_btn flex-1 py-2.5 text-[14px]",
+    onClick: () => {
+      onReset();
+      setStep(2);
+    }
+  }, "네, 처음부터")));
+  return el("button", {
+    type: "button",
+    className: "day_chip py-2.5 text-[14px] flex items-center justify-center gap-2",
+    onClick: () => setStep(1)
+  }, el(RotateCcw, {
+    size: 16
+  }), "영어 진도 초기화 (처음부터 다시)");
+}
 /* 설정 화면의 아침 브리핑 · 영어 공부 카드 */
-function studySettings(data, onSetting, Switch) {
+function studySettings(data, onSetting, Switch, onEngReset) {
   const st = data.settings,
     e = data.eng || engFresh();
   const toggle = (key, Icon, label) => el("button", {
@@ -1536,7 +1662,9 @@ function studySettings(data, onSetting, Switch) {
     className: 'day_chip px-3 py-1 text-[12.5px] ' + ((st.engHour || 20) === hh ? 'day_chip_on' : '')
   }, `저녁 ${hh - 12}시`))), toggle('engAlarm', BellRing, '테스트 시각에 화면 켜서 알리기'), toggle('engPop', Sparkles, '비서의 깜짝 퀴즈'), el("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, `깜짝 퀴즈는 화면이 켜져 있을 때 30분에 한 번쯤 오늘의 단어·문형을 물어봐요. 지금까지 배운 단어 ${fmtNum(e.hist ? e.hist.w.length : 0)}개 · 문형 ${fmtNum(e.hist ? e.hist.p.length : 0)}개 · 연속 ${e.streak || 0}일. 준비된 분량은 단어 ${fmtNum(ENG_WORDS.length)}개(하루 10개씩 약 ${Math.round(ENG_WORDS.length / ENG_DAILY_W / 30)}달) · 문형 ${ENG_PATS.length}개이고, 문형은 다 돌면 처음부터 다시 복습해요.`)));
+  }, `깜짝 퀴즈는 화면이 켜져 있을 때 30분에 한 번쯤 오늘의 단어·문형을 물어봐요. 지금까지 배운 단어 ${fmtNum(e.hist ? e.hist.w.length : 0)}개 · 문형 ${fmtNum(e.hist ? e.hist.p.length : 0)}개 · 연속 ${e.streak || 0}일. 준비된 분량은 단어 ${fmtNum(ENG_WORDS.length)}개(하루 10개씩 약 ${Math.round(ENG_WORDS.length / ENG_DAILY_W / 30)}달) · 문형 ${ENG_PATS.length}개이고, 문형은 다 돌면 처음부터 다시 복습해요.`), el(EngResetButton, {
+    onReset: onEngReset
+  })));
 }
 /* 화면 테마: 밝게 · 어둡게 · 검정 · 폰 설정 따라가기. 고른 값을 <html data-theme> 에 적용하고, 설치형 앱에서는 상태바·배경색도 맞춘다 */
 const THEMES = [{
@@ -3924,7 +4052,8 @@ function SettingsView({
   onSetting,
   onMemo,
   steps,
-  onToggleSteps
+  onToggleSteps,
+  onEngReset
 }) {
   const [goalText, setGoalText] = useState(String(stepGoalOf(data.settings)));
   const [keyText, setKeyText] = useState(data.settings.aiKey || '');
@@ -4353,7 +4482,7 @@ function SettingsView({
     className: "main_btn px-4 text-[14px] shrink-0"
   }, "저장")), /*#__PURE__*/React.createElement("p", {
     className: "text-[12px] tx_sub leading-snug"
-  }, "목소리는 폰의 음성 합성(TTS) 설정을 따라요. 목소리를 바꾸려면 폰 설정 → 일반 → 글자 읽어주기에서 바꿔 주세요.")), studySettings(data, onSetting, Switch), /*#__PURE__*/React.createElement("div", {
+  }, "목소리는 폰의 음성 합성(TTS) 설정을 따라요. 목소리를 바꾸려면 폰 설정 → 일반 → 글자 읽어주기에서 바꿔 주세요.")), studySettings(data, onSetting, Switch, onEngReset), /*#__PURE__*/React.createElement("div", {
     className: "soft_card p-3 flex flex-col gap-2"
   }, /*#__PURE__*/React.createElement("p", {
     className: "text-[15px] tx_ink flex items-center gap-2"
@@ -4442,7 +4571,8 @@ function ChatView({
   voice,
   onMic,
   onToggleVoiceOut,
-  onStopSpeak
+  onStopSpeak,
+  onToggleEng
 }) {
   const [text, setText] = useState('');
   const endRef = useRef(null);
@@ -4462,7 +4592,9 @@ function ChatView({
   };
   const hearing = voice && voice.state === 'listening',
     canVoice = voice && voice.ok;
-  const tips = NATIVE ? ['오늘 브리핑해줘', '내일 날씨 시간별로 알려줘', '오늘 주요 뉴스 찾아줘'] : ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
+  const engOn = !!(NATIVE && data.settings.engChat),
+    topic = engTopicOf(Date.now());
+  const tips = engOn ? ['How was your day?', 'Can you check my English?', '오늘 주요 뉴스 찾아줘'] : NATIVE ? ['오늘 브리핑해줘', '내일 날씨 시간별로 알려줘', '오늘 주요 뉴스 찾아줘'] : ['오늘 일정 알려줘', '30분 뒤에 스트레칭 잡아줘', '오늘 좀 지치네'];
   return /*#__PURE__*/React.createElement("div", {
     className: "flex flex-col gap-2.5 h-full min-h-0"
   }, /*#__PURE__*/React.createElement("section", {
@@ -4486,7 +4618,11 @@ function ChatView({
     slot: busy ? 'idle' : slotOfMood(reaction),
     size: 150 * (isBust(char) ? zoomOf(char) * 1.15 : 1),
     free: isBust(char)
-  })), data.chat.length > 0 && /*#__PURE__*/React.createElement("button", {
+  })), NATIVE && /*#__PURE__*/React.createElement("button", {
+    onClick: onToggleEng,
+    "aria-pressed": engOn,
+    className: 'scene_hint absolute left-3 top-3 px-2.5 py-1 text-[12px] ' + (engOn ? 'eng_chat_on' : '')
+  }, engOn ? '영어 회화 켜짐' : '영어 회화 꺼짐'), data.chat.length > 0 && /*#__PURE__*/React.createElement("button", {
     onClick: onClear,
     className: "scene_hint absolute right-3 top-3 px-2.5 py-1 text-[12px]"
   }, "대화 지우기"), canVoice && /*#__PURE__*/React.createElement("button", {
@@ -4511,7 +4647,17 @@ function ChatView({
     className: "flex flex-col items-start gap-1.5"
   }, /*#__PURE__*/React.createElement("p", {
     className: "chat_bubble chat_bubble_ai px-3.5 py-2.5 text-[14.5px] leading-snug"
-  }, fillLine(linesOf(char).greet[1], data.callName)), /*#__PURE__*/React.createElement("div", {
+  }, engOn ? `Hi, ${data.callName}! Let's chat in English. ${topic[0]}` : fillLine(linesOf(char).greet[1], data.callName)), engOn && /*#__PURE__*/React.createElement("p", {
+    className: "text-[12px] tx_sub leading-snug"
+  }, "영어로 편하게 써 보세요. 틀린 곳은 한국어로 고쳐 드려요. 한국어로 써도 영어 표현을 알려 줘요."), engOn && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "tutor_hint",
+    onClick: () => setText(topic[1] + ' ')
+  }, /*#__PURE__*/React.createElement("b", {
+    className: "tx_ink"
+  }, topic[1], " ..."), /*#__PURE__*/React.createElement("span", {
+    className: "tutor_why tx_sub"
+  }, "이렇게 시작해 보세요 (누르면 입력창에 들어가요)")), /*#__PURE__*/React.createElement("div", {
     className: "flex flex-wrap gap-1.5"
   }, tips.map(t => /*#__PURE__*/React.createElement("button", {
     key: t,
@@ -4522,7 +4668,22 @@ function ChatView({
     key: i
   }, /*#__PURE__*/React.createElement("p", {
     className: 'chat_bubble px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap ' + (m.role === 'user' ? 'chat_bubble_me self-end' : 'chat_bubble_ai self-start')
-  }, m.content), m.card && /*#__PURE__*/React.createElement(ChatCard, {
+  }, m.content, m.en && /*#__PURE__*/React.createElement("button", {
+    type: "button",
+    className: "chat_speak",
+    onClick: () => speakEn(m.content),
+    "aria-label": "영어로 듣기"
+  }, /*#__PURE__*/React.createElement(Volume2, {
+    size: 15
+  }))), m.tutor && /*#__PURE__*/React.createElement(TutorCard, {
+    tutor: m.tutor,
+    onUse: t => {
+      setText(t);
+      try {
+        document.getElementById('chat_input').focus();
+      } catch (e) {/* 무시 */}
+    }
+  }), m.card && /*#__PURE__*/React.createElement(ChatCard, {
     card: m.card
   }))), busy && /*#__PURE__*/React.createElement("p", {
     className: "chat_bubble chat_bubble_ai self-start px-3.5 py-2.5 text-[14.5px] leading-snug whitespace-pre-wrap"
@@ -4555,7 +4716,7 @@ function ChatView({
   })), /*#__PURE__*/React.createElement("input", {
     id: "chat_input",
     className: "field_input flex-1 min-w-0 px-4 py-3 text-[15px]",
-    placeholder: ai === 'ready' ? `${char.name}에게 말 걸기` : 'AI 대화를 쓸 수 없어요',
+    placeholder: ai === 'ready' ? engOn ? '영어로 말 걸어 보세요 (한국어도 돼요)' : `${char.name}에게 말 걸기` : 'AI 대화를 쓸 수 없어요',
     maxLength: 300,
     value: text,
     onChange: e => setText(e.target.value),
@@ -5545,6 +5706,13 @@ function App() {
     }));
     const polite = speechOf(c) !== 'casual',
       intent = chatIntent(text);
+    const engMode = !!(NATIVE && d.settings.engChat),
+      tutor = {
+        fix: [],
+        say: [],
+        hints: [],
+        ko: ''
+      };
     let answer = '';
     if (intent && intent.kind === 'note') {
       addNote(intent.text);
@@ -5577,6 +5745,7 @@ function App() {
         title: '회의',
         time: '15:00'
       })).join(' / ')}`, '대화 방식: 메신저로 수다 떨듯 자연스럽고 짧게 말한다. 먼저 상대 말에 감정으로 반응하고(맞장구·놀람·걱정·농담), 필요한 내용을 말하고, 가끔은 되묻거나 한마디 덧붙인다. 앞에서 한 말과 같은 표현을 되풀이하지 않는다. 보통 1~3문장, 설명이 필요할 때만 더 길게. 목록 기호·별표·이모지는 쓰지 않는다(소리 내어 읽어 주기 때문).', `표정: 줄 맨 앞에 표정 태그를 꼭 붙인다. 감정이 바뀌면 줄을 바꿔 다른 태그로 시작한다(최대 3줄). 쓸 수 있는 태그: ${MOODS.map(m => `[${m}] ${MOOD_DEF[m].ko}`).join(', ')}. 내용에 맞게 다양하게 고르고 [normal]만 계속 쓰지 않는다.`, "일정: 추가해 달라고 하면 마지막 줄에 '[일정추가] 제목|HH:MM|YYYY-MM-DD'(오늘이면 today, 내일이면 tomorrow 도 됨), 끝냈다고 하면 '[일정완료] 제목', 지워 달라고 하면 '[일정삭제] 제목' 한 줄을 덧붙인다. '30분 뒤' 같은 말은 아래 지금 시각으로 계산한다. 시각이 분명하지 않으면 그 줄을 쓰지 말고 몇 시인지 되묻는다. 일정 확인은 아래 '현재 일정'을 보고 답한다.", "화면: 홈·잠금화면에 적어 두거나 띄워 달라는 메모는 마지막 줄에 '[화면메모] 내용', 앞으로 보여 줄 뉴스 주제를 바꿔 달라고 하면 '[뉴스주제] 주제'(주요 뉴스로 되돌리려면 '[뉴스주제] 주요'), 부르는 호칭을 바꿔 달라고 하면 '[호칭] 새 호칭' 한 줄을 덧붙인다. 한 번 물어본 뉴스에는 [뉴스주제]를 쓰지 않는다.", "기억: 사용자에 대해 오래 알아 둘 만한 사실(이름, 좋아하는 것, 습관, 가족, 일, 건강상 주의점 등)을 새로 알게 되었거나 기억해 달라고 하면 마지막에 '[기억] 한 문장' 한 줄을 덧붙인다. 이미 기억하는 내용은 다시 적지 않는다.", "정보 찾기: 날씨·뉴스·사실 정보는 '[찾아본 자료]'가 있으면 그 자료를 근거로 핵심을 정리해 답하고, 자료에 없는 내용은 지어내지 말고 모른다고 말한다. 자료 목록은 화면에 따로 보이니 주소는 말하지 않는다. 자료가 없는데 최신 정보나 사실 확인이 필요하면 답하지 말고 '[검색] 검색어' 또는 '[뉴스] 검색어' 또는 '[날씨] 지역' 한 줄만 출력한다.", '고민 상담이나 잡담에도 비서로서 성의 있게, 사람답게 답한다. 연인 역할이나 선정적인 요구에는 캐릭터 말투로 가볍게 선을 긋고 화제를 돌린다.', `지금: ${dateKey(nowD)} ${['일', '월', '화', '수', '목', '금', '토'][nowD.getDay()]}요일 ${pad2(nowD.getHours())}:${pad2(nowD.getMinutes())}`, `현재 일정: ${d.tasks.length ? d.tasks.map(taskLine).join(' | ') : '없음'}`, `기억하고 있는 것: ${(d.memo || []).length ? d.memo.join(' / ') : '아직 없음'}`].join('\n');
+      const sysUse = engMode ? sys + '\n' + engChatRules(d.eng && d.eng.day === dateKey(nowD) ? d.eng : null) : sys;
       const talk = hist.slice(-7, -1).map(m => (m.role === 'user' ? '사용자: ' : '비서: ') + m.content).join('\n');
       const askNano = prompt => new Promise(resolve => {
         let st = 'none';
@@ -5596,7 +5765,7 @@ function App() {
           resolve
         };
         try {
-          NATIVE.aiAsk(id, sys, prompt);
+          NATIVE.aiAsk(id, sysUse, prompt);
         } catch (e) {
           resolve({
             ok: false,
@@ -5608,7 +5777,7 @@ function App() {
       const ask = async facts => {
         const last = (facts ? '[찾아본 자료]\n' + facts.slice(0, cloud ? 3500 : 1300) + '\n\n' : '') + (cloud ? text : '사용자: ' + text);
         if (cloud) {
-          const r = await gemAsk(cloud.model, cloud.key, sys, hist.slice(-17, -1).map(m => ({
+          const r = await gemAsk(cloud.model, cloud.key, sysUse, hist.slice(-17, -1).map(m => ({
             role: m.role,
             content: m.content
           })).concat([{
@@ -5741,6 +5910,15 @@ function App() {
             if (t) deleteTask(t.id);else notes.push('(지울 일정을 찾지 못했어요)');
             return false;
           }
+          const tu = /^\s*\[(교정|영작|해석|힌트)\]\s*(.+?)\s*$/.exec(ln);
+          if (tu) {
+            const v = tu[2].replace(/\*\*/g, '').trim();
+            if (tu[1] === '교정' && tutor.fix.length < 3) tutor.fix.push(v);
+            if (tu[1] === '영작' && tutor.say.length < 2) tutor.say.push(v);
+            if (tu[1] === '힌트' && tutor.hints.length < 3) tutor.hints.push(v);
+            if (tu[1] === '해석') tutor.ko = (tutor.ko ? tutor.ko + ' ' : '') + v;
+            return false;
+          }
           const scr = /^\s*\[(화면메모|뉴스주제|호칭)\]\s*(.+?)\s*$/.exec(ln);
           if (scr) {
             const v = scr[2].replace(/^["'「]+|["'」]+$/g, '').trim();
@@ -5789,6 +5967,8 @@ function App() {
       mood: 'confused',
       text: '…'
     }];
+    const hasTutor = engMode && (tutor.fix.length > 0 || tutor.say.length > 0 || tutor.hints.length > 0 || !!tutor.ko),
+      isEnText = t => engMode && /[A-Za-z]{3}/.test(t) && !/[가-힣]/.test(t);
     /* 표정이 바뀌는 줄마다 말풍선을 나눠 차례로 보여 준다 */
     for (let i = 0; i < segs.length; i++) {
       const sg = segs[i],
@@ -5796,13 +5976,18 @@ function App() {
       if (i > 0) await sleep(Math.min(1600, 500 + segs[i - 1].text.length * 22));
       update(prev => ({
         ...prev,
-        chat: [...(prev.chat || []), isLast && cardNow ? {
+        chat: [...(prev.chat || []), {
           role: 'assistant',
           content: sg.text,
-          card: cardNow
-        } : {
-          role: 'assistant',
-          content: sg.text
+          ...(isLast && cardNow ? {
+            card: cardNow
+          } : {}),
+          ...(isEnText(sg.text) ? {
+            en: true
+          } : {}),
+          ...(isLast && hasTutor ? {
+            tutor
+          } : {})
         }].slice(-40)
       }));
       react({
@@ -5815,7 +6000,19 @@ function App() {
     setDraft('');
     if (voiceTurn.current) {
       // 말로 물었으면 말로 답하고, 이어서 다시 듣는다
-      if (!(dataRef.current.settings.voiceOut && speakOut(segs.map(x => x.text).join(' '), c.personality))) listenAgain();else setVoice(v => ({
+      const whole = segs.map(x => x.text).join(' ');
+      let spoke = false;
+      if (dataRef.current.settings.voiceOut) {
+        if (isEnText(whole) && NATIVE && NATIVE.speakEn) {
+          try {
+            NATIVE.speakEn(speakable(whole));
+            spoke = true;
+          } catch (e) {
+            spoke = false;
+          }
+        } else spoke = speakOut(whole, c.personality);
+      }
+      if (!spoke) listenAgain();else setVoice(v => ({
         ...v,
         state: 'speaking'
       }));
@@ -5833,7 +6030,7 @@ function App() {
         partial: '',
         note: ''
       }));
-      NATIVE.voiceStart();
+      if (dataRef.current.settings.engChat && NATIVE.voiceStartLang) NATIVE.voiceStartLang('en-US');else NATIVE.voiceStart();
     } catch (e) {
       setVoice(v => ({
         ...v,
@@ -6302,6 +6499,13 @@ function App() {
     voice: voice,
     onMic: onMic,
     onStopSpeak: stopSpeak,
+    onToggleEng: () => update(p => ({
+      ...p,
+      settings: {
+        ...p.settings,
+        engChat: !p.settings.engChat
+      }
+    })),
     onToggleVoiceOut: () => update(p => ({
       ...p,
       settings: {
@@ -6351,6 +6555,14 @@ function App() {
     lock: lock,
     steps: steps,
     onToggleSteps: toggleSteps,
+    onEngReset: () => {
+      setPop(null);
+      setEngOpen(null);
+      update(p => ({
+        ...p,
+        eng: engRoll(null, todayKey)
+      }));
+    },
     aiNative: aiNative,
     weather: weather,
     onRegion: setRegion,

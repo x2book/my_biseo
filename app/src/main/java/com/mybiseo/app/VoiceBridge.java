@@ -29,6 +29,12 @@ final class VoiceBridge {
     private String pendingText;
     private float pendingPitch = 1f, pendingRate = 1f;
     private Locale pendingLang = Locale.KOREAN;
+    private String listenLang = "ko-KR";
+
+    /** 음성 인식 언어를 정한다 (영어 회화 모드는 en-US) */
+    void setListenLang(String lang) {
+        listenLang = "en-US".equals(lang) ? "en-US" : "ko-KR";
+    }
 
     VoiceBridge(Activity activity, Listener listener) {
         this.activity = activity;
@@ -64,7 +70,7 @@ final class VoiceBridge {
                 });
                 Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLang);
                 i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                 i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
                 i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, activity.getPackageName());
