@@ -566,7 +566,8 @@ const freshData = () => ({
     engHour: 20,
     engAlarm: true,
     engPop: true,
-    engChat: true
+    engChat: true,
+    lotto: true
   }
 });
 function loadData() {
@@ -1641,7 +1642,7 @@ function studySettings(data, onSetting, Switch, onEngReset) {
   }));
   return el("div", {
     className: "soft_card p-3 flex flex-col gap-2"
-  }, toggle('morningBrief', Sun, '아침 브리핑'), el("p", {
+  }, toggle('lotto', Sparkles, '로또 번호 추천 카드 (홈)'), toggle('morningBrief', Sun, '아침 브리핑'), el("p", {
     className: "text-[12px] tx_sub leading-snug"
   }, "오전 5시~11시 사이 그날 화면을 처음 켤 때, 날씨·오늘 일정·뉴스 3건·오늘의 영어를 한 번에 알려 줘요."), toggle('eng', Brain, '매일 영어 공부 (홈·잠금화면)'), el("p", {
     className: "text-[12px] tx_sub leading-snug"
@@ -1665,6 +1666,526 @@ function studySettings(data, onSetting, Switch, onEngReset) {
   }, `깜짝 퀴즈는 화면이 켜져 있을 때 30분에 한 번쯤 오늘의 단어·문형을 물어봐요. 지금까지 배운 단어 ${fmtNum(e.hist ? e.hist.w.length : 0)}개 · 문형 ${fmtNum(e.hist ? e.hist.p.length : 0)}개 · 연속 ${e.streak || 0}일. 준비된 분량은 단어 ${fmtNum(ENG_WORDS.length)}개(하루 10개씩 약 ${Math.round(ENG_WORDS.length / ENG_DAILY_W / 30)}달) · 문형 ${ENG_PATS.length}개이고, 문형은 다 돌면 처음부터 다시 복습해요.`), el(EngResetButton, {
     onReset: onEngReset
   })));
+}
+/* ---------- 로또 6/45 번호 추천: 역대 당첨 번호 통계로 가중치를 줘서 뽑는다 (재미용 — 실제 당첨 확률은 모든 조합이 같다) ---------- */
+const LOTTO_EXTRA_KEY = 'my_biseo_lotto_extra',
+  LOTTO_SAVE_KEY = 'my_biseo_lotto_saved',
+  LOTTO_TRY_KEY = 'my_biseo_lotto_try';
+const LOTTO_API = 'https://www.dhlottery.co.kr/lt645/selectPstLt645Info.do',
+  LOTTO_MIRROR = 'https://raw.githubusercontent.com/chpark924/ai-lotto-generator/main/data/lotto-draws.json';
+const lottoValid = a => Array.isArray(a) && a.length === 7 && a.every(n => Number.isInteger(n) && n >= 1 && n <= 45) && new Set(a).size === 7;
+/* 내장 자료 + 폰에 덧붙여 둔 이후 회차 → [번호6개(오름차순)..., 보너스] 의 배열 (순서 = 회차 - 1) */
+function lottoLoad() {
+  const base = String(window.LOTTO_DATA || '').split('|').filter(Boolean).map(x => x.split(' ').map(Number)).filter(lottoValid);
+  let extra = {};
+  try {
+    extra = JSON.parse(localStorage.getItem(LOTTO_EXTRA_KEY) || '{}') || {};
+  } catch (e) {
+    extra = {};
+  }
+  for (let no = base.length + 1; lottoValid(extra[no]); no++) base.push(extra[no]);
+  return base;
+}
+const LOTTO_BASE_COUNT = String(window.LOTTO_DATA || '').split('|').filter(Boolean).length;
+/* 지금까지 추첨이 끝났어야 할 회차 (매주 토요일 저녁 추첨, 밤 9시 이후엔 결과가 나왔다고 본다) */
+function lottoExpected(now) {
+  const t0 = new Date(String(window.LOTTO_BASE_DATE || '2026-12-05') + 'T21:00:00+09:00').getTime();
+  return LOTTO_BASE_COUNT + Math.max(0, Math.floor((now - t0) / (7 * 24 * 60 * 60 * 1000)));
+}
+const lottoDateOf = no => {
+  const d = new Date(new Date('2002-12-07T12:00:00+09:00').getTime() + (no - 1) * 7 * 24 * 60 * 60 * 1000);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+/* 빠진 최신 회차를 받아 폰에 저장한다: 동행복권(한 번에 범위 조회) → 안 되면 공개 미러 자료. 하루 4번까지만 시도 */
+async function lottoUpdate(draws, force) {
+  const want = lottoExpected(Date.now());
+  if (draws.length >= want) return draws;
+  let last = 0;
+  try {
+    last = Number(localStorage.getItem(LOTTO_TRY_KEY)) || 0;
+  } catch (e) {
+    last = 0;
+  }
+  if (!force && Date.now() - last < 6 * 60 * 60 * 1000) return draws;
+  try {
+    localStorage.setItem(LOTTO_TRY_KEY, String(Date.now()));
+  } catch (e) {/* 무시 */}
+  const found = {};
+  const j = await netJson(`${LOTTO_API}?srchStrLtEpsd=${draws.length + 1}&srchEndLtEpsd=${want}`);
+  const list = j && j.data && Array.isArray(j.data.list) ? j.data.list : null;
+  if (list) list.forEach(x => {
+    const row = [x.tm1WnNo, x.tm2WnNo, x.tm3WnNo, x.tm4WnNo, x.tm5WnNo, x.tm6WnNo].map(Number).sort((a, b) => a - b).concat(Number(x.bnsWnNo));
+    if (Number.isInteger(x.ltEpsd) && lottoValid(row)) found[x.ltEpsd] = row;
+  });
+  if (!found[draws.length + 1]) {
+    const m = await netJson(LOTTO_MIRROR);
+    if (Array.isArray(m)) m.forEach(x => {
+      if (!x || !(x.drawNumber > draws.length) || !Array.isArray(x.numbers)) return;
+      const row = x.numbers.map(Number).sort((a, b) => a - b).concat(Number(x.bonusNumber));
+      if (lottoValid(row)) found[x.drawNumber] = row;
+    });
+  }
+  if (!found[draws.length + 1]) return draws;
+  let extra = {};
+  try {
+    extra = JSON.parse(localStorage.getItem(LOTTO_EXTRA_KEY) || '{}') || {};
+  } catch (e) {
+    extra = {};
+  }
+  Object.keys(found).forEach(k => {
+    extra[k] = found[k];
+  });
+  try {
+    localStorage.setItem(LOTTO_EXTRA_KEY, JSON.stringify(extra));
+  } catch (e) {/* 무시 */}
+  return lottoLoad();
+}
+/* 통계: 전체 출현 횟수 · 최근 50회 출현 횟수 · 마지막으로 나온 뒤 지난 회차 수 (보너스 번호는 제외) */
+function lottoStats(draws) {
+  const all = Array(46).fill(0),
+    recent = Array(46).fill(0),
+    gap = Array(46).fill(draws.length);
+  draws.forEach((d, i) => {
+    for (let k = 0; k < 6; k++) {
+      all[d[k]]++;
+      if (i >= draws.length - 50) recent[d[k]]++;
+      gap[d[k]] = draws.length - 1 - i;
+    }
+  });
+  const z = arr => {
+    const v = arr.slice(1),
+      mean = v.reduce((a, b) => a + b, 0) / v.length,
+      sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) * (b - mean), 0) / v.length) || 1;
+    return arr.map((x, i) => i === 0 ? 0 : (x - mean) / sd);
+  };
+  return {
+    all,
+    recent,
+    gap,
+    zAll: z(all),
+    zRecent: z(recent),
+    zGap: z(gap)
+  };
+}
+const LOTTO_STRATEGY = [{
+  id: 'mix',
+  label: '골고루',
+  w: [0.4, 0.4, 0.2],
+  desc: '전체 통계 · 최근 흐름 · 오래 안 나온 번호를 섞어요'
+}, {
+  id: 'hot',
+  label: '최근 흐름',
+  w: [0.15, 0.85, 0],
+  desc: '최근 50회에 자주 나온 번호에 무게를 둬요'
+}, {
+  id: 'all',
+  label: '전체 통계',
+  w: [0.9, 0.1, 0],
+  desc: '1회부터 지금까지 많이 나온 번호에 무게를 둬요'
+}, {
+  id: 'due',
+  label: '오래 안 나온',
+  w: [0.2, 0, 0.8],
+  desc: '한동안 안 나온 번호에 무게를 둬요'
+}];
+const lottoScore = (st, sid) => {
+  const w = (LOTTO_STRATEGY.find(x => x.id === sid) || LOTTO_STRATEGY[0]).w;
+  return st.zAll.map((_, n) => n === 0 ? -99 : w[0] * st.zAll[n] + w[1] * st.zRecent[n] + w[2] * st.zGap[n]);
+};
+/* 점수가 높을수록 잘 뽑히게 6개를 고르되, 한쪽으로 쏠린 조합(전부 홀수, 연속 3개 등)과 과거 1등 조합은 다시 뽑는다 */
+function lottoPick(st, sid, draws, taken) {
+  const score = lottoScore(st, sid),
+    past = {};
+  draws.forEach(d => {
+    past[d.slice(0, 6).join(',')] = true;
+  });
+  let best = null;
+  for (let tries = 0; tries < 400; tries++) {
+    const pool = [];
+    for (let n = 1; n <= 45; n++) pool.push([n, Math.exp(0.9 * score[n])]);
+    const pick = [];
+    while (pick.length < 6) {
+      let r = Math.random() * pool.reduce((a, b) => a + b[1], 0),
+        k = 0;
+      while (k < pool.length - 1 && r > pool[k][1]) {
+        r -= pool[k][1];
+        k++;
+      }
+      pick.push(pool[k][0]);
+      pool.splice(k, 1);
+    }
+    pick.sort((a, b) => a - b);
+    best = pick;
+    const sum = pick.reduce((a, b) => a + b, 0),
+      odd = pick.filter(n => n % 2).length,
+      low = pick.filter(n => n <= 22).length;
+    let run = 1,
+      maxRun = 1;
+    for (let i = 1; i < 6; i++) {
+      run = pick[i] === pick[i - 1] + 1 ? run + 1 : 1;
+      maxRun = Math.max(maxRun, run);
+    }
+    const ends = {};
+    pick.forEach(n => {
+      ends[n % 10] = (ends[n % 10] || 0) + 1;
+    });
+    const sameEnd = Math.max.apply(null, Object.keys(ends).map(k => ends[k]));
+    const overlap = (taken || []).some(g => g.filter(n => pick.indexOf(n) >= 0).length >= 4);
+    if (sum >= 90 && sum <= 180 && odd >= 2 && odd <= 4 && low >= 2 && low <= 4 && maxRun <= 2 && sameEnd <= 2 && !past[pick.join(',')] && !overlap) return pick;
+  }
+  return best;
+}
+const lottoGames = (st, sid, draws, count) => {
+  const out = [];
+  for (let i = 0; i < count; i++) out.push(lottoPick(st, sid, draws, out));
+  return out;
+};
+/* 내가 저장한 번호가 그 회차에 몇 등인지 */
+function lottoRank(nums, draw) {
+  const hit = nums.filter(n => draw.slice(0, 6).indexOf(n) >= 0).length,
+    bonus = nums.indexOf(draw[6]) >= 0;
+  return {
+    hit,
+    text: hit === 6 ? '1등' : hit === 5 && bonus ? '2등' : hit === 5 ? '3등' : hit === 4 ? '4등' : hit === 3 ? '5등' : '낙첨'
+  };
+}
+const lottoSavedLoad = () => {
+  try {
+    const a = JSON.parse(localStorage.getItem(LOTTO_SAVE_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(x => x && Array.isArray(x.nums) && x.nums.length === 6) : [];
+  } catch (e) {
+    return [];
+  }
+};
+const lottoBallClass = n => 'lotto_ball lotto_ball_' + (n <= 10 ? 1 : n <= 20 ? 2 : n <= 30 ? 3 : n <= 40 ? 4 : 5);
+function LottoBalls({
+  nums,
+  bonus,
+  small,
+  hits
+}) {
+  return el("span", {
+    className: 'lotto_row ' + (small ? 'lotto_row_small' : '')
+  }, nums.map(n => el("span", {
+    key: n,
+    className: lottoBallClass(n) + (hits && hits.indexOf(n) < 0 ? ' lotto_ball_miss' : '')
+  }, n)), bonus != null && el(React.Fragment, null, el("span", {
+    className: "lotto_plus tx_sub"
+  }, "+"), el("span", {
+    className: lottoBallClass(bonus)
+  }, bonus)));
+}
+/* 홈 카드 */
+function LottoCard({
+  draws,
+  onOpen
+}) {
+  if (!draws.length) return null;
+  const last = draws[draws.length - 1];
+  return el("button", {
+    type: "button",
+    onClick: onOpen,
+    className: "soft_card eng_card",
+    "aria-label": `로또 번호 추천 열기. 지난 ${draws.length}회 당첨 번호 ${last.slice(0, 6).join(', ')}`
+  }, el("span", {
+    className: "eng_card_pic",
+    "aria-hidden": "true"
+  }, "🎱"), el("span", {
+    className: "eng_card_text"
+  }, el("span", {
+    className: "eng_card_label tx_sub"
+  }, `로또 · 지난 ${draws.length}회 당첨 번호`), el(LottoBalls, {
+    nums: last.slice(0, 6),
+    bonus: last[6],
+    small: true
+  })), el("span", {
+    className: "eng_card_go"
+  }, "번호 추천"));
+}
+/* 번호 추천 화면 */
+function LottoView({
+  draws,
+  onClose,
+  onRefresh
+}) {
+  const st = lottoStats(draws),
+    nextNo = Math.max(draws.length, lottoExpected(Date.now())) + 1;
+  const [sid, setSid] = useState('mix');
+  const [games, setGames] = useState(() => lottoGames(st, 'mix', draws, 5));
+  const [saved, setSaved] = useState(lottoSavedLoad);
+  const [busy, setBusy] = useState(false);
+  const last = draws[draws.length - 1],
+    behind = lottoExpected(Date.now()) - draws.length;
+  const reroll = id => {
+    setSid(id);
+    setGames(lottoGames(st, id, draws, 5));
+  };
+  const store = list => {
+    setSaved(list);
+    try {
+      localStorage.setItem(LOTTO_SAVE_KEY, JSON.stringify(list));
+    } catch (e) {/* 무시 */}
+  };
+  const isSaved = g => saved.some(x => x.no === nextNo && x.nums.join(',') === g.join(','));
+  const top = (arr, desc) => arr.map((v, n) => [n, v]).slice(1).sort((a, b) => desc ? b[1] - a[1] : a[1] - b[1]).slice(0, 6);
+  const topRow = (title, list, unit) => el("div", {
+    className: "lotto_top"
+  }, el("span", {
+    className: "tx_sub lotto_top_title"
+  }, title), el("span", {
+    className: "lotto_row lotto_row_small"
+  }, list.map(([n, v]) => el("span", {
+    key: n,
+    className: "lotto_top_item"
+  }, el("span", {
+    className: lottoBallClass(n)
+  }, n), el("span", {
+    className: "tx_sub lotto_top_count num_tab"
+  }, v, unit)))));
+  const cur = LOTTO_STRATEGY.find(x => x.id === sid);
+  return el("div", {
+    className: "eng_view",
+    role: "dialog",
+    "aria-label": "로또 번호 추천"
+  }, el("div", {
+    className: "eng_head"
+  }, el("span", {
+    className: "font_display tx_ink eng_title"
+  }, "로또 번호 추천"), el("button", {
+    type: "button",
+    className: "eng_close tx_sub",
+    onClick: onClose,
+    "aria-label": "닫기"
+  }, el(X, {
+    size: 22
+  }))), el("div", {
+    className: "eng_body"
+  }, el("div", {
+    className: "soft_card lotto_box"
+  }, el("span", {
+    className: "tx_sub lotto_top_title"
+  }, `지난 ${draws.length}회 (${lottoDateOf(draws.length)}) 당첨 번호`), el(LottoBalls, {
+    nums: last.slice(0, 6),
+    bonus: last[6]
+  }), behind > 0 && el("p", {
+    className: "lotto_note",
+    style: {
+      color: '#e0465a'
+    }
+  }, `최신 ${behind}개 회차를 아직 받지 못했어요. 통계는 ${draws.length}회까지 기준이에요.`), behind > 0 && el("button", {
+    type: "button",
+    className: "day_chip lotto_small_btn",
+    disabled: busy,
+    onClick: async () => {
+      setBusy(true);
+      await onRefresh();
+      setBusy(false);
+    }
+  }, busy ? '받는 중…' : '새 회차 받아 오기')), el("div", {
+    className: "eng_log_chips",
+    role: "radiogroup",
+    "aria-label": "뽑는 방식"
+  }, LOTTO_STRATEGY.map(x => el("button", {
+    key: x.id,
+    type: "button",
+    role: "radio",
+    "aria-checked": sid === x.id,
+    onClick: () => reroll(x.id),
+    className: 'day_chip eng_log_chip ' + (sid === x.id ? 'day_chip_on' : '')
+  }, x.label))), el("p", {
+    className: "tx_sub lotto_note"
+  }, cur.desc, ` · ${nextNo}회용 5게임`), el("div", {
+    className: "soft_card lotto_box"
+  }, games.map((g, i) => el("div", {
+    key: g.join(',') + i,
+    className: "lotto_game"
+  }, el("span", {
+    className: "tx_sub lotto_game_no num_tab"
+  }, String.fromCharCode(65 + i)), el(LottoBalls, {
+    nums: g
+  }), el("button", {
+    type: "button",
+    className: 'day_chip lotto_small_btn ' + (isSaved(g) ? 'day_chip_on' : ''),
+    disabled: isSaved(g),
+    onClick: () => store(saved.concat({
+      no: nextNo,
+      nums: g,
+      at: Date.now()
+    }).slice(-20))
+  }, isSaved(g) ? '저장됨' : '저장')))), el("button", {
+    type: "button",
+    className: "main_btn eng_wide_btn",
+    onClick: () => reroll(sid)
+  }, "다시 뽑기"), el("div", {
+    className: "soft_card lotto_box"
+  }, topRow('최근 50회에 많이 나온 번호', top(st.recent, true), '회'), topRow(`전체 ${draws.length}회에서 많이 나온 번호`, top(st.all, true), '회'), topRow('가장 오래 안 나온 번호', top(st.gap, true), '회 전')), saved.length > 0 && el("div", {
+    className: "soft_card lotto_box"
+  }, el("span", {
+    className: "tx_sub lotto_top_title"
+  }, "저장한 번호"), saved.slice().reverse().map(x => {
+    const d = draws[x.no - 1],
+      r = d ? lottoRank(x.nums, d) : null;
+    return el("div", {
+      key: x.at + x.nums.join(','),
+      className: "lotto_game"
+    }, el("span", {
+      className: "tx_sub lotto_game_no num_tab"
+    }, x.no, "회"), el(LottoBalls, {
+      nums: x.nums,
+      small: true,
+      hits: d ? d.slice(0, 6) : null
+    }), el("span", {
+      className: 'lotto_result ' + (r && r.hit >= 3 ? 'eng_ok_text' : 'tx_sub')
+    }, r ? `${r.hit}개 · ${r.text}` : '추첨 전'), el("button", {
+      type: "button",
+      className: "note_del tx_sub",
+      "aria-label": "저장한 번호 지우기",
+      onClick: () => store(saved.filter(y => y !== x))
+    }, el(X, {
+      size: 15
+    })));
+  })), el("p", {
+    className: "tx_sub lotto_note"
+  }, "로또는 매 회차가 독립적인 무작위 추첨이라, 과거에 많이 나온 번호도 다음에 나올 확률은 다른 번호와 같아요(어떤 조합이든 1등 확률 약 814만분의 1). 이 추천은 통계를 반영한 재미용이고, 당첨을 보장하지 않아요.")));
+}
+/* ---------- 뉴스 코너: 분야별 최신 기사 ---------- */
+const NEWS_CATS = [{
+  id: 'politics',
+  label: '정치',
+  q: '정치'
+}, {
+  id: 'economy',
+  label: '경제',
+  topics: ['BUSINESS'],
+  q: '경제'
+}, {
+  id: 'society',
+  label: '사회',
+  q: '사건 OR 사고 OR 법원 OR 경찰 OR 교육 OR 노동'
+}, {
+  id: 'life',
+  label: '생활/문화',
+  q: '문화 OR 여행 OR 건강 OR 공연 OR 전시 OR 음식'
+}, {
+  id: 'it',
+  label: 'IT/과학',
+  topics: ['TECHNOLOGY', 'SCIENCE'],
+  q: 'IT OR 과학 OR 기술'
+}, {
+  id: 'world',
+  label: '세계',
+  topics: ['WORLD'],
+  q: '국제'
+}, {
+  id: 'sports',
+  label: '스포츠',
+  topics: ['SPORTS'],
+  q: '스포츠'
+}, {
+  id: 'ent',
+  label: '엔터',
+  topics: ['ENTERTAINMENT'],
+  q: '연예'
+}];
+const NEWS_CACHE = {}; // 분야별로 받아 둔 기사 { items, at }
+async function newsSection(cat) {
+  let feedItems = [];
+  if (cat.topics) {
+    const lists = [];
+    for (let k = 0; k < cat.topics.length; k++) lists.push(parseNewsFeed(await netGet(`https://news.google.com/rss/headlines/section/topic/${cat.topics[k]}?hl=ko&gl=KR&ceid=KR:ko`)));
+    const longest = Math.max.apply(null, lists.map(l => l.length).concat(0));
+    for (let i = 0; i < longest; i++) lists.forEach(l => {
+      if (l[i]) feedItems.push(l[i]);
+    });
+  }
+  if (feedItems.length < 5) {
+    const t = await netGet(`https://news.google.com/rss/search?q=${encodeURIComponent(cat.q + ' when:1d')}&hl=ko&gl=KR&ceid=KR:ko`);
+    feedItems = feedItems.concat(parseNewsFeed(t).sort((x, y) => (y.at || 0) - (x.at || 0)));
+  }
+  const seen = {},
+    uniq = feedItems.filter(x => seen[x.title] ? false : seen[x.title] = true);
+  const fresh = uniq.filter(x => x.at && Date.now() - x.at <= NEWS_DAY),
+    old = uniq.filter(x => !(x.at && Date.now() - x.at <= NEWS_DAY)).sort((x, y) => (y.at || 0) - (x.at || 0));
+  return fresh.concat(fresh.length < 10 ? old : []).slice(0, 20);
+}
+function NewsView() {
+  const [cat, setCat] = useState(() => {
+    try {
+      const v = localStorage.getItem('my_biseo_news_cat');
+      return NEWS_CATS.some(c => c.id === v) ? v : 'politics';
+    } catch (e) {
+      return 'politics';
+    }
+  });
+  const [, bump] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const load = async (id, force) => {
+    const c = NEWS_CATS.find(x => x.id === id),
+      have = NEWS_CACHE[id];
+    if (!force && have && Date.now() - have.at < 10 * MIN) return;
+    setLoading(true);
+    const items = await newsSection(c);
+    if (items.length || !have) NEWS_CACHE[id] = {
+      items,
+      at: Date.now()
+    };
+    setLoading(false);
+    bump(n => n + 1);
+  };
+  useEffect(() => {
+    try {
+      localStorage.setItem('my_biseo_news_cat', cat);
+    } catch (e) {/* 무시 */}
+    load(cat, false);
+  }, [cat]);
+  const data = NEWS_CACHE[cat];
+  return el("div", {
+    className: "news_view"
+  }, el("div", {
+    className: "news_head"
+  }, el("h2", {
+    className: "font_display text-[19px] tx_ink flex items-center gap-2"
+  }, el(Newspaper, {
+    size: 20,
+    className: "tx_accent"
+  }), "뉴스"), el("button", {
+    type: "button",
+    className: "day_chip news_refresh",
+    disabled: loading,
+    onClick: () => load(cat, true)
+  }, el(RotateCcw, {
+    size: 14
+  }), loading ? '받는 중…' : data ? `${pad2(new Date(data.at).getHours())}:${pad2(new Date(data.at).getMinutes())} 기준` : '새로 고침')), el("div", {
+    className: "news_cats thin_scroll",
+    role: "tablist",
+    "aria-label": "뉴스 분야"
+  }, NEWS_CATS.map(c => el("button", {
+    key: c.id,
+    type: "button",
+    role: "tab",
+    "aria-selected": cat === c.id,
+    onClick: () => setCat(c.id),
+    className: 'day_chip news_cat ' + (cat === c.id ? 'day_chip_on' : '')
+  }, c.label))), el("div", {
+    className: "news_list thin_scroll"
+  }, !data && loading && el("p", {
+    className: "tx_sub news_empty"
+  }, "기사를 받아 오는 중…"), data && data.items.length === 0 && el("p", {
+    className: "tx_sub news_empty"
+  }, "기사를 받아 오지 못했어요. 인터넷 연결을 확인하고 새로 고침을 눌러 주세요."), data && data.items.length > 0 && el("div", {
+    className: "soft_card news_card"
+  }, data.items.map((x, i) => el("button", {
+    key: i,
+    type: "button",
+    className: "link_row news_row",
+    onClick: () => openLink(x.url)
+  }, el("span", {
+    className: "block text-[14.5px] tx_ink leading-snug"
+  }, x.title), el("span", {
+    className: "block text-[11.5px] tx_accent mt-0.5"
+  }, x.source, x.at ? ' · ' + newsAgo(x.at) : '')))), el("p", {
+    className: "tx_sub news_foot"
+  }, "자료: 구글 뉴스 · 누르면 기사가 열려요. 정치·사회·생활/문화는 검색어로 모은 기사라 다른 분야 기사가 섞일 수 있어요.")));
 }
 /* 화면 테마: 밝게 · 어둡게 · 검정 · 폰 설정 따라가기. 고른 값을 <html data-theme> 에 적용하고, 설치형 앱에서는 상태바·배경색도 맞춘다 */
 const THEMES = [{
@@ -3107,7 +3628,9 @@ function HomeView({
   onOpenEng,
   pop,
   onPickPop,
-  onClosePop
+  onClosePop,
+  lotto,
+  onOpenLotto
 }) {
   const d = new Date(now),
     today = dateKey(d);
@@ -3162,6 +3685,9 @@ function HomeView({
   }), /*#__PURE__*/React.createElement(NewsCard, {
     news: news,
     now: now
+  }), lotto && !locked && /*#__PURE__*/React.createElement(LottoCard, {
+    draws: lotto,
+    onOpen: onOpenLotto
   }), /*#__PURE__*/React.createElement("button", {
     onClick: onOpenSchedule,
     className: "soft_card px-3.5 py-3 text-left flex items-center gap-2.5"
@@ -6236,6 +6762,10 @@ function App() {
     label: '스케줄',
     icon: CalendarClock
   }, {
+    id: 'news',
+    label: '뉴스',
+    icon: Newspaper
+  }, {
     id: 'chars',
     label: '캐릭터',
     icon: Users
@@ -6251,6 +6781,15 @@ function App() {
   const todayKey = dateKey(clock);
   const [engOpen, setEngOpen] = useState(null); // 공부 화면: null | 'word' | 'pat' | 'test'
   const [pop, setPop] = useState(null); // 깜짝 퀴즈: { q, picked, at }
+  const [lotto, setLotto] = useState(lottoLoad); // 로또 역대 당첨 번호
+  const [lottoOpen, setLottoOpen] = useState(false);
+  const refreshLotto = async force => {
+    const next = await lottoUpdate(lottoLoad(), force);
+    setLotto(prev => next.length > prev.length ? next : prev);
+  };
+  useEffect(() => {
+    if (data.settings.lotto !== false && char) refreshLotto(false);
+  }, [todayKey, lottoOpen, !!char]);
   popSet.current = setPop;
   popRef.current = pop;
   useEffect(() => {
@@ -6400,7 +6939,11 @@ function App() {
     onPointerDown: unlock
   }, /*#__PURE__*/React.createElement("div", {
     className: "w-full max-w-[430px] h-full flex flex-col relative"
-  }, engOpen && char && data.eng && data.eng.words.length > 0 && /*#__PURE__*/React.createElement(EngView, {
+  }, lottoOpen && char && !locked && lotto.length > 0 && /*#__PURE__*/React.createElement(LottoView, {
+    draws: lotto,
+    onClose: () => setLottoOpen(false),
+    onRefresh: () => refreshLotto(true)
+  }), engOpen && char && data.eng && data.eng.words.length > 0 && /*#__PURE__*/React.createElement(EngView, {
     eng: data.eng,
     startTab: engOpen,
     testHour: data.settings.engHour || 20,
@@ -6519,6 +7062,8 @@ function App() {
     },
     onOpenEng: tab => setEngOpen(tab),
     pop: data.settings.eng ? pop : null,
+    lotto: data.settings.lotto !== false ? lotto : null,
+    onOpenLotto: () => setLottoOpen(true),
     onPickPop: answerPop,
     onClosePop: () => setPop(null),
     onDeleteNote: id => update(p => ({
@@ -6562,7 +7107,7 @@ function App() {
     onAdd: addTask,
     onToggle: toggleTask,
     onDelete: deleteTask
-  }) : shownView === 'chars' ? /*#__PURE__*/React.createElement(RosterView, {
+  }) : shownView === 'news' ? /*#__PURE__*/React.createElement(NewsView, null) : shownView === 'chars' ? /*#__PURE__*/React.createElement(RosterView, {
     data: data,
     images: images,
     onSelect: selectChar,
@@ -6636,7 +7181,7 @@ function App() {
       } catch (e) {/* 무시 */}
     }
   })), showChrome && !locked && /*#__PURE__*/React.createElement("nav", {
-    className: "tab_bar mx-4 mb-3 p-1.5 grid grid-cols-5 gap-1",
+    className: "tab_bar tab_grid_6 mx-4 mb-3 p-1.5 grid gap-1",
     "aria-label": "화면 전환"
   }, tabs.map(t => /*#__PURE__*/React.createElement("button", {
     key: t.id,

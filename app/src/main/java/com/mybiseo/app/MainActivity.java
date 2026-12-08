@@ -362,8 +362,11 @@ public class MainActivity extends Activity {
                 try {
                     java.net.URL u = new java.net.URL(url);
                     String host = u.getHost();
-                    boolean allowed = "https".equals(u.getProtocol()) && ("api.open-meteo.com".equals(host) || "geocoding-api.open-meteo.com".equals(host) || "ko.wikipedia.org".equals(host) || "news.google.com".equals(host) || "html.duckduckgo.com".equals(host) || "www.bing.com".equals(host));
-                    boolean searchSite = "html.duckduckgo.com".equals(host) || "www.bing.com".equals(host);
+                    boolean allowed = "https".equals(u.getProtocol()) && ("api.open-meteo.com".equals(host) || "geocoding-api.open-meteo.com".equals(host) || "ko.wikipedia.org".equals(host) || "news.google.com".equals(host) || "html.duckduckgo.com".equals(host) || "www.bing.com".equals(host)
+                            || "www.dhlottery.co.kr".equals(host)
+                            || ("raw.githubusercontent.com".equals(host) && u.getPath().startsWith("/chpark924/ai-lotto-generator/")));
+                    boolean lottoSite = "www.dhlottery.co.kr".equals(host);
+                    boolean searchSite = "html.duckduckgo.com".equals(host) || "www.bing.com".equals(host) || lottoSite;
                     if (allowed) {
                         conn = (java.net.HttpURLConnection) u.openConnection();
                         conn.setConnectTimeout(8000);
@@ -372,12 +375,18 @@ public class MainActivity extends Activity {
                         // 검색 사이트는 브라우저가 아니면 결과 대신 빈 화면을 주므로 브라우저 표시를 쓴다
                         conn.setRequestProperty("User-Agent", searchSite ? "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36" : "MyBiseo/0.5 (Android app)");
                         conn.setRequestProperty("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.6");
+                        if (lottoSite) {
+                            // 동행복권 당첨 번호 조회는 결과 화면에서 부르는 것처럼 보내야 답이 온다
+                            conn.setRequestProperty("Referer", "https://www.dhlottery.co.kr/lt645/result");
+                            conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+                        }
+                        final int maxBytes = "raw.githubusercontent.com".equals(host) ? 1500000 : 600000;
                         if (conn.getResponseCode() == 200) {
                             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                             try (java.io.InputStream in = conn.getInputStream()) {
                                 byte[] buf = new byte[8192];
                                 int n;
-                                while ((n = in.read(buf)) > 0 && out.size() < 600000) out.write(buf, 0, n);
+                                while ((n = in.read(buf)) > 0 && out.size() < maxBytes) out.write(buf, 0, n);
                             }
                             body = new String(out.toByteArray(), StandardCharsets.UTF_8);
                         }

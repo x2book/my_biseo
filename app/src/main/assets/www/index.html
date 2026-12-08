@@ -75,6 +75,42 @@
 .eng_mean { font-size: 19px; font-family: var(--font_display); }
 .eng_ex { font-size: 17px; line-height: 1.4; display: flex; align-items: center; gap: 6px; }
 .eng_scene { font-size: 14.5px; line-height: 1.5; }
+.tab_grid_6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lotto_row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.lotto_ball { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-family: var(--font_display); font-size: 15px; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.25); flex-shrink: 0; }
+.lotto_row_small { gap: 3px; }
+.lotto_row_small .lotto_ball { width: 25px; height: 25px; font-size: 11.5px; }
+.lotto_ball_1 { background: #f2b720; }
+.lotto_ball_2 { background: #4a90e2; }
+.lotto_ball_3 { background: #e5544b; }
+.lotto_ball_4 { background: #8a8f98; }
+.lotto_ball_5 { background: #4caf6a; }
+.lotto_ball_miss { opacity: .32; }
+.lotto_plus { font-size: 13px; margin: 0 1px; }
+.lotto_box { padding: 13px 14px; display: flex; flex-direction: column; gap: 10px; }
+.lotto_game { display: flex; align-items: center; gap: 8px; }
+.lotto_game_no { min-width: 14px; font-size: 12.5px; flex-shrink: 0; }
+.lotto_game .lotto_row { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 4px; }
+.lotto_game .lotto_ball { width: 30px; height: 30px; font-size: 13.5px; }
+.lotto_game .lotto_row_small .lotto_ball { width: 24px; height: 24px; font-size: 11px; }
+.lotto_small_btn { padding: 6px 11px; font-size: 12.5px; flex-shrink: 0; }
+.lotto_small_btn:disabled { opacity: .8; }
+.lotto_result { font-size: 12px; flex-shrink: 0; }
+.lotto_note { font-size: 12px; line-height: 1.45; }
+.lotto_top { display: flex; flex-direction: column; gap: 6px; }
+.lotto_top_title { font-size: 12px; }
+.lotto_top_item { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; width: 42px; }
+.lotto_top_count { font-size: 10.5px; }
+.news_view { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.news_head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+.news_refresh { display: flex; align-items: center; gap: 5px; padding: 6px 11px; font-size: 12.5px; }
+.news_cats { display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0; padding-bottom: 2px; }
+.news_cat { padding: 7px 14px; font-size: 13.5px; white-space: nowrap; flex-shrink: 0; font-family: var(--font_display); }
+.news_list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.news_card { padding: 4px 14px; }
+.news_row { padding: 11px 0; }
+.news_empty { font-size: 13.5px; text-align: center; padding: 30px 10px; line-height: 1.5; }
+.news_foot { font-size: 11px; line-height: 1.4; padding: 0 4px 6px; }
 .eng_chat_on { background: var(--accent); color: #fff; }
 .chat_speak { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 6px; border-radius: 50%; background: var(--accent_soft); color: var(--accent); vertical-align: middle; }
 .tutor_card { max-width: 92%; padding: 10px 12px; border-radius: 16px; background: var(--card); border: 1.5px dashed var(--accent_soft); display: flex; flex-direction: column; gap: 9px; }
@@ -277,6 +313,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 <div id="root"><p style="text-align:center;padding:48px 16px;color:var(--sub)">비서를 부르는 중…</p></div>
 
 <script src="eng_data.js"></script>
+<script src="lotto_data.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
