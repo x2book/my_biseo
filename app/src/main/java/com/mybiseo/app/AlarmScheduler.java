@@ -22,14 +22,40 @@ public final class AlarmScheduler {
 
     private AlarmScheduler() {}
 
-    static void ensureChannel(Context c) {
+    // ---------- 알림 방식 (화면 켜기 · 진동 · 소리) ----------
+    private static final String WAY_PREFS = "alarm_way";
+
+    static void setWay(Context c, boolean screen, boolean vibrate, boolean sound) {
+        c.getSharedPreferences(WAY_PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("screen", screen).putBoolean("vibrate", vibrate).putBoolean("sound", sound).apply();
+    }
+
+    static boolean wayScreen(Context c) { return c.getSharedPreferences(WAY_PREFS, Context.MODE_PRIVATE).getBoolean("screen", true); }
+    static boolean wayVibrate(Context c) { return c.getSharedPreferences(WAY_PREFS, Context.MODE_PRIVATE).getBoolean("vibrate", true); }
+    static boolean waySound(Context c) { return c.getSharedPreferences(WAY_PREFS, Context.MODE_PRIVATE).getBoolean("sound", true); }
+
+    /**
+     * 알림 채널의 소리·진동은 만든 뒤에는 앱이 바꿀 수 없어서, 소리/진동 조합마다 채널을 따로 둔다.
+     * 지금 설정에 맞는 채널 id 를 돌려준다. (예전 채널 schedule_alarm_v1 은 지운다)
+     */
+    static String ensureChannel(Context c) {
+        boolean vib = wayVibrate(c), snd = waySound(c);
+        String id = "schedule_alarm_v2_" + (snd ? "s" : "n") + (vib ? "v" : "n");
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, c.getString(R.string.channel_alarm), NotificationManager.IMPORTANCE_HIGH);
+        if (nm == null) return id;
+        try {
+            if (nm.getNotificationChannel(CHANNEL) != null) nm.deleteNotificationChannel(CHANNEL);
+        } catch (Exception ignored) { }
+        if (nm.getNotificationChannel(id) != null) return id;
+        String label = c.getString(R.string.channel_alarm) + " (" + (snd ? "소리" : "소리 없음") + " · " + (vib ? "진동" : "진동 없음") + ")";
+        NotificationChannel ch = new NotificationChannel(id, label, NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription(c.getString(R.string.channel_alarm_desc));
-        ch.enableVibration(true);
+        ch.enableVibration(vib);
+        if (vib) ch.setVibrationPattern(new long[]{0, 400, 200, 400});
+        if (!snd) ch.setSound(null, null);
         ch.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(ch);
+        return id;
     }
 
     private static PendingIntent alarmIntent(Context c, String id, String title, String body) {

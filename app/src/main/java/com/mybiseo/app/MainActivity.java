@@ -352,6 +352,13 @@ public class MainActivity extends Activity {
             AlarmScheduler.sync(app, json);
         }
 
+        /** 일정 알림이 울리는 방식(화면 켜기·진동·소리)을 저장한다 */
+        @JavascriptInterface
+        public void alarmConfig(boolean screen, boolean vibrate, boolean sound) {
+            AlarmScheduler.setWay(app, screen, vibrate, sound);
+            AlarmScheduler.ensureChannel(app);
+        }
+
         // ---------- 바깥 정보 가져오기 (날씨·백과·뉴스) ----------
         /** 허용한 주소(https)만 대신 받아 와서 window.__biseoHttp(reqId, 성공여부, 내용) 으로 돌려준다 */
         @JavascriptInterface

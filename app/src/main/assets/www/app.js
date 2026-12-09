@@ -550,6 +550,9 @@ const freshData = () => ({
   eng: null,
   settings: {
     sound: true,
+    alarmScreen: true,
+    alarmVibrate: true,
+    alarmSound: true,
     notif: false,
     voiceOut: true,
     newsReport: true,
@@ -2391,14 +2394,98 @@ const wmoOf = c => c === 0 ? {
   label: '뇌우',
   icon: 'storm'
 };
-/* 지역 이름 → 좌표 (Open-Meteo 지오코딩) */
+/* ---------- 날씨 지역 찾기: 전국 시·군·구 목록(인터넷 없이) + Open-Meteo 지명 검색 ---------- */
+const KR_REGION_DATA = "서울||37.57|126.98;종로구|서울|37.57|126.98;중구|서울|37.56|127.00;용산구|서울|37.53|126.99;성동구|서울|37.56|127.04;광진구|서울|37.54|127.08;동대문구|서울|37.57|127.04;중랑구|서울|37.61|127.09;성북구|서울|37.59|127.02;강북구|서울|37.64|127.03;도봉구|서울|37.67|127.05;노원구|서울|37.65|127.06;은평구|서울|37.60|126.93;서대문구|서울|37.58|126.94;마포구|서울|37.56|126.91;양천구|서울|37.52|126.87;강서구|서울|37.55|126.85;구로구|서울|37.50|126.89;금천구|서울|37.46|126.90;영등포구|서울|37.53|126.90;동작구|서울|37.51|126.94;관악구|서울|37.48|126.95;서초구|서울|37.48|127.03;강남구|서울|37.52|127.05;송파구|서울|37.51|127.11;강동구|서울|37.53|127.12;부산||35.18|129.08;중구|부산|35.11|129.03;서구|부산|35.10|129.02;동구|부산|35.13|129.05;영도구|부산|35.09|129.07;부산진구|부산|35.16|129.05;동래구|부산|35.20|129.08;남구|부산|35.14|129.08;북구|부산|35.20|129.01;해운대구|부산|35.16|129.16;사하구|부산|35.10|128.97;금정구|부산|35.24|129.09;강서구|부산|35.21|128.98;연제구|부산|35.18|129.08;수영구|부산|35.15|129.11;사상구|부산|35.15|128.99;기장군|부산|35.24|129.22;대구||35.87|128.60;중구|대구|35.87|128.61;동구|대구|35.89|128.64;서구|대구|35.87|128.56;남구|대구|35.85|128.60;북구|대구|35.89|128.58;수성구|대구|35.86|128.63;달서구|대구|35.83|128.53;달성군|대구|35.77|128.43;군위군|대구|36.24|128.57;인천||37.46|126.71;중구|인천|37.47|126.62;동구|인천|37.47|126.64;미추홀구|인천|37.46|126.65;연수구|인천|37.41|126.68;남동구|인천|37.45|126.73;부평구|인천|37.51|126.72;계양구|인천|37.54|126.74;서구|인천|37.55|126.68;강화군|인천|37.75|126.49;옹진군|인천|37.45|126.64;송도|인천|37.39|126.64;영종도|인천|37.49|126.53;광주||35.16|126.85;동구|광주|35.15|126.92;서구|광주|35.15|126.89;남구|광주|35.13|126.90;북구|광주|35.17|126.91;광산구|광주|35.14|126.79;대전||36.35|127.38;동구|대전|36.31|127.45;중구|대전|36.33|127.42;서구|대전|36.36|127.38;유성구|대전|36.36|127.36;대덕구|대전|36.35|127.42;울산||35.54|129.31;중구|울산|35.57|129.33;남구|울산|35.54|129.33;동구|울산|35.50|129.42;북구|울산|35.58|129.36;울주군|울산|35.52|129.24;세종||36.48|127.29;수원시|경기|37.26|127.03;성남시|경기|37.42|127.13;분당|경기 성남|37.38|127.12;판교|경기 성남|37.39|127.11;의정부시|경기|37.74|127.03;안양시|경기|37.39|126.95;부천시|경기|37.50|126.77;광명시|경기|37.48|126.86;평택시|경기|36.99|127.11;동두천시|경기|37.90|127.06;안산시|경기|37.32|126.83;고양시|경기|37.66|126.83;일산|경기 고양|37.66|126.77;과천시|경기|37.43|126.99;구리시|경기|37.59|127.13;남양주시|경기|37.64|127.22;오산시|경기|37.15|127.08;시흥시|경기|37.38|126.80;군포시|경기|37.36|126.94;의왕시|경기|37.34|126.97;하남시|경기|37.54|127.21;용인시|경기|37.24|127.18;파주시|경기|37.76|126.78;이천시|경기|37.27|127.44;안성시|경기|37.01|127.28;김포시|경기|37.62|126.72;화성시|경기|37.20|126.83;동탄|경기 화성|37.20|127.07;광주시|경기|37.43|127.26;양주시|경기|37.79|127.05;포천시|경기|37.89|127.20;여주시|경기|37.30|127.64;연천군|경기|38.10|127.07;가평군|경기|37.83|127.51;양평군|경기|37.49|127.49;춘천시|강원|37.88|127.73;원주시|강원|37.34|127.92;강릉시|강원|37.75|128.88;동해시|강원|37.52|129.11;태백시|강원|37.16|128.99;속초시|강원|38.21|128.59;삼척시|강원|37.45|129.17;홍천군|강원|37.70|127.89;횡성군|강원|37.49|127.99;영월군|강원|37.18|128.46;평창군|강원|37.37|128.39;정선군|강원|37.38|128.66;철원군|강원|38.15|127.31;화천군|강원|38.11|127.71;양구군|강원|38.11|127.99;인제군|강원|38.07|128.17;고성군|강원|38.38|128.47;양양군|강원|38.08|128.62;청주시|충북|36.64|127.49;충주시|충북|36.99|127.93;제천시|충북|37.13|128.19;보은군|충북|36.49|127.73;옥천군|충북|36.31|127.57;영동군|충북|36.17|127.78;증평군|충북|36.79|127.58;진천군|충북|36.86|127.44;괴산군|충북|36.82|127.79;음성군|충북|36.94|127.69;단양군|충북|36.98|128.37;천안시|충남|36.82|127.11;공주시|충남|36.45|127.12;보령시|충남|36.33|126.61;아산시|충남|36.79|127.00;서산시|충남|36.78|126.45;논산시|충남|36.19|127.10;계룡시|충남|36.27|127.25;당진시|충남|36.89|126.63;금산군|충남|36.11|127.49;부여군|충남|36.28|126.91;서천군|충남|36.08|126.69;청양군|충남|36.46|126.80;홍성군|충남|36.60|126.66;예산군|충남|36.68|126.85;태안군|충남|36.75|126.30;전주시|전북|35.82|127.15;군산시|전북|35.97|126.74;익산시|전북|35.95|126.96;정읍시|전북|35.57|126.86;남원시|전북|35.42|127.39;김제시|전북|35.80|126.88;완주군|전북|35.90|127.16;진안군|전북|35.79|127.42;무주군|전북|36.01|127.66;장수군|전북|35.65|127.52;임실군|전북|35.62|127.29;순창군|전북|35.37|127.14;고창군|전북|35.44|126.70;부안군|전북|35.73|126.73;목포시|전남|34.81|126.39;여수시|전남|34.76|127.66;순천시|전남|34.95|127.49;나주시|전남|35.02|126.71;광양시|전남|34.94|127.70;담양군|전남|35.32|126.99;곡성군|전남|35.28|127.29;구례군|전남|35.20|127.46;고흥군|전남|34.61|127.28;보성군|전남|34.77|127.08;화순군|전남|35.06|126.99;장흥군|전남|34.68|126.91;강진군|전남|34.64|126.77;해남군|전남|34.57|126.60;영암군|전남|34.80|126.70;무안군|전남|34.99|126.48;함평군|전남|35.07|126.52;영광군|전남|35.28|126.51;장성군|전남|35.30|126.78;완도군|전남|34.31|126.76;진도군|전남|34.49|126.26;신안군|전남|34.83|126.35;포항시|경북|36.02|129.34;경주시|경북|35.86|129.22;김천시|경북|36.14|128.11;안동시|경북|36.57|128.73;구미시|경북|36.12|128.34;영주시|경북|36.81|128.62;영천시|경북|35.97|128.94;상주시|경북|36.41|128.16;문경시|경북|36.59|128.19;경산시|경북|35.83|128.74;의성군|경북|36.35|128.70;청송군|경북|36.44|129.06;영양군|경북|36.67|129.11;영덕군|경북|36.42|129.37;청도군|경북|35.65|128.73;고령군|경북|35.73|128.26;성주군|경북|35.92|128.28;칠곡군|경북|35.99|128.40;예천군|경북|36.65|128.45;봉화군|경북|36.89|128.73;울진군|경북|36.99|129.40;울릉군|경북|37.48|130.91;창원시|경남|35.23|128.68;마산|경남 창원|35.21|128.58;진해|경남 창원|35.15|128.66;진주시|경남|35.18|128.11;통영시|경남|34.85|128.43;사천시|경남|35.00|128.06;김해시|경남|35.23|128.89;밀양시|경남|35.50|128.75;거제시|경남|34.88|128.62;양산시|경남|35.34|129.04;의령군|경남|35.32|128.26;함안군|경남|35.27|128.41;창녕군|경남|35.54|128.49;고성군|경남|34.97|128.32;남해군|경남|34.84|127.89;하동군|경남|35.07|127.75;산청군|경남|35.42|127.87;함양군|경남|35.52|127.73;거창군|경남|35.69|127.91;합천군|경남|35.57|128.17;제주시|제주|33.50|126.53;서귀포시|제주|33.25|126.56;제주||33.50|126.53";
+const KR_REGIONS = KR_REGION_DATA.split(';').map(t => {
+  const [nm, up, lat, lon] = t.split('|');
+  return {
+    nm,
+    up,
+    name: up ? up + ' ' + nm : nm,
+    lat: Number(lat),
+    lon: Number(lon)
+  };
+});
+const KR_UP_ALIAS = {
+  서울특별시: '서울', 서울시: '서울', 부산광역시: '부산', 부산시: '부산', 대구광역시: '대구', 대구시: '대구', 인천광역시: '인천', 인천시: '인천',
+  광주광역시: '광주', 대전광역시: '대전', 대전시: '대전', 울산광역시: '울산', 울산시: '울산', 세종특별자치시: '세종', 세종시: '세종',
+  경기도: '경기', 강원도: '강원', 강원특별자치도: '강원', 충청북도: '충북', 충청남도: '충남', 전라북도: '전북', 전북특별자치도: '전북',
+  전라남도: '전남', 경상북도: '경북', 경상남도: '경남', 제주도: '제주', 제주특별자치도: '제주'
+};
+const regionBare = t => t.length > 2 ? t.replace(/(특별자치시|특별자치도|특별시|광역시|시|군|구)$/, '') : t;
+/* 앱에 들어 있는 전국 시·군·구 목록에서 찾기 */
+function regionLocal(q) {
+  const toks = String(q || '').trim().split(/[\s,]+/).filter(Boolean).map(t => KR_UP_ALIAS[t] || t);
+  if (!toks.length) return [];
+  const last = toks[toks.length - 1],
+    bare = regionBare(last),
+    ups = toks.slice(0, -1).map(regionBare);
+  const hit = KR_REGIONS.map(r => {
+    const rb = regionBare(r.nm);
+    let s = 0;
+    if (r.nm === last || rb === last) s = 5;else if (rb === bare) s = 4;else if (bare.length >= 2 && rb.startsWith(bare)) s = 2;
+    if (!s) return null;
+    if (ups.length) {
+      if (ups.some(u => r.up.includes(u))) s += 3;else return null;
+    } else if (!r.up) s += 1;
+    return {
+      r,
+      s
+    };
+  }).filter(Boolean).sort((a, b) => b.s - a.s);
+  return hit.map(h => ({
+    name: h.r.name,
+    label: h.r.name,
+    lat: h.r.lat,
+    lon: h.r.lon
+  }));
+}
+/* 인터넷 지명 검색 (동·읍·면, 해외 도시). 입력 그대로 → 행정 단위 글자를 뗀 이름 순으로 시도 */
+async function regionRemote(q) {
+  const toks = String(q || '').trim().split(/[\s,]+/).filter(Boolean),
+    last = toks[toks.length - 1] || '';
+  const tries = [...new Set([last, last.length > 2 ? last.replace(/(특별시|광역시|시|군|구|읍|면|동)$/, '') : last].filter(t => t.length >= 2))];
+  const out = [];
+  for (const t of tries) {
+    const j = await netJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(t)}&count=10&language=ko&format=json`);
+    (j && Array.isArray(j.results) ? j.results : []).forEach(r => {
+      if (typeof r.latitude !== 'number' || typeof r.longitude !== 'number' || !r.name) return;
+      const kr = r.country_code === 'KR';
+      const where = [kr ? '' : r.country, r.admin1, r.admin2].filter(x => x && x !== r.name).join(' ');
+      out.push({
+        name: r.name,
+        label: where ? `${r.name} (${where})` : r.name,
+        lat: r.latitude,
+        lon: r.longitude,
+        kr
+      });
+    });
+    if (out.length) break;
+  }
+  return out.sort((a, b) => (b.kr ? 1 : 0) - (a.kr ? 1 : 0));
+}
+/* 후보 목록: 앱 목록 → 인터넷 검색 순. 가까운 좌표는 한 번만 */
+async function regionSearch(q) {
+  const local = regionLocal(q);
+  let remote = [];
+  if (!local.length) {
+    try {
+      remote = await regionRemote(q);
+    } catch (e) {/* 인터넷이 없으면 앱 목록만 */}
+  }
+  const out = [];
+  [...local, ...remote].forEach(c => {
+    if (!out.some(o => Math.abs(o.lat - c.lat) < 0.03 && Math.abs(o.lon - c.lon) < 0.03)) out.push(c);
+  });
+  return out.slice(0, 8);
+}
+/* 지역 이름 → 좌표 (첫 후보) */
 async function geocode(name) {
-  const j = await netJson(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=ko&format=json`);
-  const r = j && j.results && j.results[0];
-  return r ? {
-    name: r.name,
-    lat: r.latitude,
-    lon: r.longitude
+  const list = await regionSearch(name);
+  return list[0] ? {
+    name: list[0].name,
+    lat: list[0].lat,
+    lon: list[0].lon
   } : null;
 }
 /* 7일 예보 + 시간별 예보 (Open-Meteo, 무료·키 없음) */
@@ -4645,13 +4732,33 @@ function SettingsView({
   };
   const [regionName, setRegionName] = useState(data.region.name);
   const [regionMsg, setRegionMsg] = useState('');
+  const [regionList, setRegionList] = useState([]);
   const saveRegion = async e => {
     e.preventDefault();
     const n = regionName.trim();
     if (!n) return;
     setRegionMsg('찾는 중…');
-    const ok = await onRegion(n);
-    setRegionMsg(ok ? '지역을 바꿨어요.' : '지역을 찾지 못했어요. 시·군·구 이름으로 다시 입력하거나 인터넷 연결을 확인해 주세요.');
+    setRegionList([]);
+    let list = [];
+    try {
+      list = await regionSearch(n);
+    } catch (e) {/* 무시 */}
+    if (!list.length) {
+      setRegionMsg('지역을 찾지 못했어요. "강남구", "부산 해운대", "분당"처럼 시·군·구 이름으로 입력해 보세요. 동·읍·면이나 해외 도시는 인터넷 연결이 필요해요.');
+      return;
+    }
+    if (list.length === 1) {
+      pickRegion(list[0]);
+      return;
+    }
+    setRegionList(list);
+    setRegionMsg('어느 곳인지 골라 주세요.');
+  };
+  const pickRegion = async c => {
+    await onRegion(c);
+    setRegionList([]);
+    setRegionName(c.name);
+    setRegionMsg(`날씨 지역을 "${c.name}"(으)로 바꿨어요.`);
   };
   let aiProvider = '';
   try {
@@ -4757,15 +4864,22 @@ function SettingsView({
   }, /*#__PURE__*/React.createElement("input", {
     id: "region_input",
     className: "field_input flex-1 px-4 py-2.5 text-[15px]",
-    maxLength: 20,
-    placeholder: "예: 서울, 부산, 성남",
+    maxLength: 30,
+    placeholder: "예: 강남구, 부산 해운대, 분당",
     value: regionName,
     onChange: e => setRegionName(e.target.value)
   }), /*#__PURE__*/React.createElement("button", {
     type: "submit",
     disabled: !regionName.trim(),
     className: "main_btn px-4 text-[14px] shrink-0"
-  }, "저장")), regionMsg && /*#__PURE__*/React.createElement("p", {
+  }, "찾기")), regionList.length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "region_pick_list"
+  }, regionList.map((c, i) => /*#__PURE__*/React.createElement("button", {
+    key: i,
+    type: "button",
+    className: "region_pick_item",
+    onClick: () => pickRegion(c)
+  }, c.label))), regionMsg && /*#__PURE__*/React.createElement("p", {
     className: "text-[12.5px] tx_ink leading-snug",
     role: "status"
   }, regionMsg), /*#__PURE__*/React.createElement("p", {
@@ -4786,7 +4900,48 @@ function SettingsView({
     className: "flex-1 text-left"
   }, "효과음 · 알림음"), /*#__PURE__*/React.createElement(Switch, {
     on: data.settings.sound
-  })), NATIVE ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetting({
+      alarmScreen: data.settings.alarmScreen === false
+    }),
+    "aria-pressed": data.settings.alarmScreen !== false,
+    className: "alarm_way_row flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, /*#__PURE__*/React.createElement(Sun, {
+    size: 20,
+    className: data.settings.alarmScreen !== false ? "tx_accent" : "tx_sub"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "일정 알림 · 화면 켜기"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.alarmScreen !== false
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetting({
+      alarmVibrate: data.settings.alarmVibrate === false
+    }),
+    "aria-pressed": data.settings.alarmVibrate !== false,
+    className: "alarm_way_row flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, /*#__PURE__*/React.createElement(BellRing, {
+    size: 20,
+    className: data.settings.alarmVibrate !== false ? "tx_accent" : "tx_sub"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "일정 알림 · 진동"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.alarmVibrate !== false
+  })), /*#__PURE__*/React.createElement("button", {
+    onClick: () => onSetting({
+      alarmSound: data.settings.alarmSound === false
+    }),
+    "aria-pressed": data.settings.alarmSound !== false,
+    className: "alarm_way_row flex items-center gap-3 text-[15px] tx_ink py-2"
+  }, /*#__PURE__*/React.createElement(Volume2, {
+    size: 20,
+    className: data.settings.alarmSound !== false ? "tx_accent" : "tx_sub"
+  }), /*#__PURE__*/React.createElement("span", {
+    className: "flex-1 text-left"
+  }, "일정 알림 · 소리"), /*#__PURE__*/React.createElement(Switch, {
+    on: data.settings.alarmSound !== false
+  })), /*#__PURE__*/React.createElement("p", {
+    className: "alarm_way_note text-[12px] tx_sub leading-snug"
+  }, "일정 5분 전·정시 알림과 영어 테스트 알림이 울리는 방식이에요. 폰이 무음·방해 금지 상태면 폰 설정이 먼저 적용돼요."), NATIVE ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
     onClick: () => {
       try {
         NATIVE.openAlarmSettings();
@@ -5336,8 +5491,12 @@ function App() {
     return () => clearInterval(id);
   }, [data.region.name]);
   /* 지역 이름으로 날씨 지역 바꾸기. 못 찾으면 false */
-  const setRegion = async name => {
-    const r = await geocode(name);
+  const setRegion = async pick => {
+    const r = pick && typeof pick === 'object' ? {
+      name: pick.name,
+      lat: pick.lat,
+      lon: pick.lon
+    } : await geocode(pick);
     if (!r) return false;
     update(p => ({
       ...p,
@@ -5459,6 +5618,11 @@ function App() {
     setTimeout(readSteps, 400);
   };
   /* 걸음 설정과 걷기 알림 문구(비서 이름·호칭·말투)를 폰에 넘겨, 앱이 닫혀 있어도 알림이 오게 한다 */
+  useEffect(() => {
+    try {
+      if (NATIVE && NATIVE.alarmConfig) NATIVE.alarmConfig(data.settings.alarmScreen !== false, data.settings.alarmVibrate !== false, data.settings.alarmSound !== false);
+    } catch (e) {/* 무시 */}
+  }, [data.settings.alarmScreen, data.settings.alarmVibrate, data.settings.alarmSound]);
   const stepChar = data.chars.find(c => c.id === data.activeId) || null;
   useEffect(() => {
     if (!STEP_OK) return;
@@ -5647,6 +5811,13 @@ function App() {
   /* 등장 알림이 떠 있는 동안 알림음을 반복 (최대 10회) */
   useEffect(() => {
     if (!alarm) return;
+    const st = dataRef.current.settings;
+    if (!NATIVE && st.alarmVibrate !== false) {
+      try {
+        if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+      } catch (e) {/* 무시 */}
+    }
+    if (st.alarmSound === false) return;
     let n = 0;
     beep('alarm');
     const id = setInterval(() => {

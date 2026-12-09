@@ -7,15 +7,18 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** 예약한 시각이 되면 호출된다. 전체 화면 알림을 띄워 꺼진 화면을 켜고 앱의 등장 알림 화면을 연다. */
+/**
+ * 예약한 시각이 되면 호출된다. 설정(화면 켜기·진동·소리)에 맞춰 알림을 띄운다.
+ * 화면 켜기가 켜져 있으면 전체 화면 알림으로 꺼진 화면을 켜고 앱의 등장 알림 화면을 연다.
+ */
 public class AlarmReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
-        AlarmScheduler.ensureChannel(c);
+        String channel = AlarmScheduler.ensureChannel(c);
         String id = intent.getStringExtra("id");
         if (id == null) id = "alarm";
         PendingIntent open = AlarmScheduler.openAppIntent(c, id.hashCode());
-        Notification n = new Notification.Builder(c, AlarmScheduler.CHANNEL)
+        Notification.Builder b = new Notification.Builder(c, channel)
                 .setSmallIcon(R.drawable.ic_stat_bell)
                 .setColor(c.getColor(R.color.accent))
                 .setContentTitle(intent.getStringExtra("title"))
@@ -24,9 +27,9 @@ public class AlarmReceiver extends BroadcastReceiver {
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
-                .setContentIntent(open)
-                .setFullScreenIntent(open, true)
-                .build();
+                .setContentIntent(open);
+        if (AlarmScheduler.wayScreen(c)) b.setFullScreenIntent(open, true);
+        Notification n = b.build();
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.notify(id.hashCode(), n);
     }
